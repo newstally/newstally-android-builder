@@ -126,7 +126,7 @@ class MainActivity : FragmentActivity() {
 }
 
 @Composable
-private fun AutheNTApp(store: VaultStore, activity: Activity) {
+private fun AutheNTApp(store: VaultStore, activity: FragmentActivity) {
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("authent_ui", Activity.MODE_PRIVATE) }
     var language by rememberSaveable { mutableStateOf(preferences.getString("language", "en") ?: "en") }
@@ -189,7 +189,7 @@ private fun AutheNTApp(store: VaultStore, activity: Activity) {
                 return@launch
             }
             val prompt = BiometricPrompt(
-                activity as FragmentActivity,
+                activity,
                 ContextCompat.getMainExecutor(context),
                 object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
@@ -248,18 +248,41 @@ private fun AutheNTApp(store: VaultStore, activity: Activity) {
         }
     }
 
-    MaterialTheme(
-        colorScheme = lightColorScheme(
+    val systemDark = isSystemInDarkTheme()
+    val darkMode = themeMode == "dark" || (themeMode == "system" && systemDark)
+    val appColors = if (darkMode) {
+        darkColorScheme(
+            primary = Color(0xFF8AB4F8),
+            onPrimary = Color(0xFF10213D),
+            secondary = Color(0xFFB9C7DE),
+            background = Color(0xFF0B1220),
+            surface = Color(0xFF151F31),
+            onSurface = Color(0xFFE8EEF8),
+            surfaceVariant = Color(0xFF233149),
+            onSurfaceVariant = Color(0xFFB5C1D4),
+            error = Color(0xFFFFB4AB)
+        )
+    } else {
+        lightColorScheme(
             primary = Blue,
             onPrimary = Color.White,
             secondary = Navy,
-            background = Canvas,
+            background = Color(0xFFF4F6FA),
             surface = Color.White,
             onSurface = Navy,
-            onBackground = Navy
+            surfaceVariant = Color(0xFFE9EEF6),
+            onSurfaceVariant = Muted
         )
-    ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = Canvas) {
+    }
+    MaterialTheme(colorScheme = appColors) {
+        androidx.compose.runtime.SideEffect {
+            activity.window.statusBarColor = if (darkMode) android.graphics.Color.rgb(11, 18, 32) else android.graphics.Color.rgb(244, 246, 250)
+            activity.window.navigationBarColor = if (darkMode) android.graphics.Color.rgb(11, 18, 32) else android.graphics.Color.rgb(244, 246, 250)
+            val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            controller.isAppearanceLightStatusBars = !darkMode
+            controller.isAppearanceLightNavigationBars = !darkMode
+        }
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             if (!unlocked) {
                 UnlockScreen(
                     language = language,
@@ -298,7 +321,9 @@ private fun AutheNTApp(store: VaultStore, activity: Activity) {
                     onLanguage = {
                         language = if (language == "en") "hi" else "en"
                         preferences.edit().putString("language", language).apply()
-                    }
+                    },
+                    biometricEnabled = biometricEnabled,
+                    onBiometricUnlock = { runBiometric(false) }
                 )
             } else if (selectedTab == 3) {
                 SettingsScreen(
@@ -321,6 +346,23 @@ private fun AutheNTApp(store: VaultStore, activity: Activity) {
                         entries = emptyList()
                         unlocked = false
                         selectedTab = 0
+                    },
+                    themeMode = themeMode,
+                    onThemeChange = {
+                        themeMode = it
+                        preferences.edit().putString("theme_mode", it).apply()
+                    },
+                    biometricEnabled = biometricEnabled,
+                    onBiometricToggle = {
+                        if (biometricEnabled) {
+                            store.disableBiometricUnlock()
+                            biometricEnabled = false
+                        } else {
+                            runBiometric(true)
+                        }
+                    },
+                    onImport = {
+                        csvPicker.launch(arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/*"))
                     }
                 )
             } else {
@@ -346,6 +388,43 @@ private fun AutheNTApp(store: VaultStore, activity: Activity) {
                         }
                     },
                     onSettings = { selectedTab = 3 }
+                )
+            }
+
+            importPreview?.let { preview ->
+                AlertDialog(
+                    onDismissRequest = { importPreview = null },
+                    title = { Text(text(language, "Import passwords?", "पासवर्ड इम्पोर्ट करें?")) },
+                    text = {
+                        Text(
+                            text(
+                                language,
+                                preview.items.size.toString() + " credentials are ready to import. " + preview.skippedRows + " incomplete rows will be skipped. The CSV stays on this device.",
+                                preview.items.size.toString() + " credentials इम्पोर्ट के लिए तैयार हैं। " + preview.skippedRows + " अधूरी rows छोड़ दी जाएँगी। CSV इसी डिवाइस पर रहेगी।"
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            val existingKeys = entries.map { it.website.lowercase() + "|" + it.username.lowercase() + "|" + it.secret }.toSet()
+                            val additions = preview.items.filter {
+                                it.website.lowercase() + "|" + it.username.lowercase() + "|" + it.secret !in existingKeys
+                            }
+                            val merged = entries + additions
+                            scope.launch {
+                                runCatching { withContext(Dispatchers.IO) { store.save(merged) } }
+                                    .onSuccess {
+                                        entries = merged
+                                        importPreview = null
+                                        Toast.makeText(context, "Imported " + additions.size + " passwords.", Toast.LENGTH_LONG).show()
+                                    }
+                                    .onFailure { Toast.makeText(context, it.message ?: "Import failed", Toast.LENGTH_LONG).show() }
+                            }
+                        }) { Text(text(language, "Import securely", "सुरक्षित इम्पोर्ट करें")) }
+                    },
+                    dismissButton = { TextButton(onClick = { importPreview = null }) { Text(text(language, "Cancel", "रद्द करें")) } },
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
             }
         }
