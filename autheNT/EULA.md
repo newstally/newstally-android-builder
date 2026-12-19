@@ -1,6 +1,6 @@
 # autheNT — End User License Agreement
 
-**Version 1.0 · 19 December 2026 · NewsTally Media**
+**Version 1.0 · 19 December 2026 · NewsTally**
 
 By installing or using autheNT, you agree to this End User License Agreement ("Agreement") and the accompanying [autheNT Software License](LICENSE). If you do not agree, do not install or use the app.
 
