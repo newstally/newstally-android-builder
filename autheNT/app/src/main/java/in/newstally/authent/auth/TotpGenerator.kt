@@ -1,4 +1,4 @@
-package in.newstally.authent.auth
+package com.newstally.authent.auth
 
 import java.nio.ByteBuffer
 import java.util.Locale
