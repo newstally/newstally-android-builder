@@ -404,6 +404,11 @@ private fun AutheNTApp(store: VaultStore, activity: FragmentActivity, pendingSav
                     },
                     onImport = {
                         csvPicker.launch(arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/*"))
+                    },
+                    onLegal = {
+                        runCatching {
+                            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://newstally.in/ntstore/apps/authent")))
+                        }
                     }
                 )
             } else {
@@ -830,7 +835,8 @@ private fun SettingsScreen(
     onThemeChange: (String) -> Unit,
     biometricEnabled: Boolean,
     onBiometricToggle: () -> Unit,
-    onImport: () -> Unit
+    onImport: () -> Unit,
+    onLegal: () -> Unit
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -903,6 +909,21 @@ private fun SettingsScreen(
                 Column(Modifier.fillMaxWidth().padding(17.dp)) {
                     Text(text(language, "Backup", "बैकअप"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                     Text(text(language, "Encrypted cloud backup is not enabled yet. Keep a separate secure copy of your CSV export.", "Encrypted cloud backup अभी चालू नहीं है। CSV export की अलग सुरक्षित copy रखें।"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                }
+            }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onLegal)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Policy, tint = Blue, contentDescription = null)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(text(language, "Legal & license", "कानूनी जानकारी और लाइसेंस"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                        Text(text(language, "NewsTally software license and end-user agreement", "NewsTally सॉफ़्टवेयर लाइसेंस और उपयोगकर्ता समझौता"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    }
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, tint = MaterialTheme.colorScheme.onSurfaceVariant, contentDescription = null)
                 }
             }
             Spacer(Modifier.height(8.dp))
