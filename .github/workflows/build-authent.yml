@@ -72,9 +72,9 @@ jobs:
           test -s "$APK"
           sha256sum "$APK" > autheNT-alpha.apk.sha256
           TAG="authent-alpha"
-          NOTES="autheNT Android alpha preview for testing.
+          NOTES="autheNT Android 0.2.0 alpha preview for testing. Includes Android biometric unlock, autofill save prompts, CSV password import and Light/Dark/System themes.
 
-          Version: 0.1.0-alpha
+          Version: 0.2.0-alpha
           Package: in.newstally.authent
           Build: debug APK for device testing
           Note: This is a preview build, not a production release. Uninstall may be required before installing a future build signed with a different key.
@@ -82,8 +82,8 @@ jobs:
           Store page: https://newstally.in/ntstore"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" autheNT-alpha.apk.sha256 --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "autheNT Alpha 0.1.0" --notes "$NOTES" --prerelease
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "autheNT Alpha 0.2.0" --notes "$NOTES" --prerelease
           else
-            gh release create "$TAG" "$APK" autheNT-alpha.apk.sha256 --repo "$GITHUB_REPOSITORY" --title "autheNT Alpha 0.1.0" --notes "$NOTES" --prerelease
+            gh release create "$TAG" "$APK" autheNT-alpha.apk.sha256 --repo "$GITHUB_REPOSITORY" --title "autheNT Alpha 0.2.0" --notes "$NOTES" --prerelease
           fi
           echo "Published autheNT alpha preview asset."
