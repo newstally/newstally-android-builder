@@ -153,7 +153,7 @@ jobs:
           set -euo pipefail
           npx cap add android
           npx cap sync android
-          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-logo.png --android-res android/app/src/main/res
+          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-wordmark.png --android-res android/app/src/main/res
           python3 scripts/patch-android-permissions.py android/app/src/main/AndroidManifest.xml
           python3 scripts/inject-android-native-plugins.py android
           python3 scripts/inject-android-widgets.py android
