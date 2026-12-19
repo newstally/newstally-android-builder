@@ -121,7 +121,9 @@ jobs:
             exit 1
           fi
           grep -q "def load_wordmark" scripts/generate-android-icons.py
+          grep -q "def load_app_icon" scripts/generate-android-icons.py
           grep -q "def make_icon" scripts/generate-android-icons.py
+          grep -q "center_inside" scripts/generate-android-icons.py
           grep -q "WHITE = (255, 255, 255)" scripts/generate-android-icons.py
           grep -q "AppTheme.NoActionBarLaunch" scripts/inject-android-native-plugins.py
           python3 -m venv "$RUNNER_TEMP/nt-icon-tools"
@@ -137,6 +139,8 @@ jobs:
           print("Using committed clean NewsTally wordmark: no external image download or generated replacement.")
           PY
           "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo "$WORDMARK" --web-assets public/app-assets
+          test -s public/app-assets/newstally-launcher-icon.png
+          echo "Generated the square NewsTally icon master from the approved black/navy wordmark."
 
       - name: Build NewsTally web application
         working-directory: ${{ runner.temp }}/newstally-source
@@ -153,20 +157,34 @@ jobs:
           set -euo pipefail
           npx cap add android
           npx cap sync android
-          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-wordmark.png --android-res android/app/src/main/res
+          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-wordmark.png --app-icon public/app-assets/newstally-launcher-icon.png --android-res android/app/src/main/res
           python3 scripts/patch-android-permissions.py android/app/src/main/AndroidManifest.xml
           python3 scripts/inject-android-native-plugins.py android
           python3 scripts/inject-android-widgets.py android
           python3 scripts/inject-android-widget-collection.py android
           "$RUNNER_TEMP/nt-icon-tools/bin/python" - <<'PY'
           from pathlib import Path
-          from PIL import Image
+          from PIL import Image, ImageChops
           import xml.etree.ElementTree as ET
           res = Path("android/app/src/main/res")
           for folder, size in (("mipmap-mdpi",48),("mipmap-hdpi",72),("mipmap-xhdpi",96),("mipmap-xxhdpi",144),("mipmap-xxxhdpi",192)):
               image = Image.open(res / folder / "ic_launcher.png")
               if image.size != (size,size):
                   raise SystemExit(f"Launcher icon has incorrect dimensions in {folder}: {image.size}")
+          master = Image.open(Path("public/app-assets/newstally-launcher-icon.png")).convert("RGB")
+          if master.size != (512,512):
+              raise SystemExit(f"Square NewsTally icon master must be 512x512, got {master.size}")
+          for folder, size in (("mipmap-mdpi",48),("mipmap-hdpi",72),("mipmap-xhdpi",96),("mipmap-xxhdpi",144),("mipmap-xxxhdpi",192)):
+              expected = master.resize((size,size), Image.Resampling.LANCZOS)
+              actual = Image.open(res / folder / "ic_launcher.png").convert("RGB")
+              if ImageChops.difference(actual, expected).getbbox() is not None:
+                  raise SystemExit(f"{folder}/ic_launcher.png does not match the approved square logo artwork")
+          splash = Image.open(res / "drawable-nodpi/nt_splash_logo.png").convert("RGB")
+          if splash.size != (1536,1536):
+              raise SystemExit(f"Native splash must use full-square 1536px NewsTally artwork, got {splash.size}")
+          expected_splash = master.resize((1536,1536), Image.Resampling.LANCZOS)
+          if ImageChops.difference(splash, expected_splash).getbbox() is not None:
+              raise SystemExit("Native splash artwork differs from the approved launcher logo.")
           for path in (res/"mipmap-anydpi-v26/ic_launcher.xml", res/"mipmap-anydpi-v26/ic_launcher_round.xml", res/"drawable/nt_native_splash.xml"):
               ET.parse(path)
           if not (res/"drawable-nodpi/nt_splash_logo.png").is_file():
@@ -176,6 +194,15 @@ jobs:
                   raise SystemExit(f"Required native widget resource is missing: {path}")
           for path in (res/"xml/nt_widget_search_info.xml", res/"xml/nt_widget_latest_info.xml"):
               ET.parse(path)
+          search_layout = ET.parse(res/"layout/nt_widget_search.xml").getroot()
+          search_texts = [node.attrib.get("{http://schemas.android.com/apk/res/android}text") for node in search_layout.iter()]
+          if "N" not in search_texts or "T" not in search_texts:
+              raise SystemExit("Search widget must show the black N + blue T monogram.")
+          latest_layout = ET.parse(res/"layout/nt_widget_latest.xml").getroot()
+          if not any(node.attrib.get("{http://schemas.android.com/apk/res/android}id", "").endswith("/nt_latest_more") for node in latest_layout.iter()):
+              raise SystemExit("Latest News widget View More News footer is missing.")
+          if not any(node.attrib.get("{http://schemas.android.com/apk/res/android}text") == "View More News  →" for node in latest_layout.iter()):
+              raise SystemExit("Latest News widget footer label is incorrect.")
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
           manifest_tree = ET.parse(manifest_path)
           manifest_root = manifest_tree.getroot()
