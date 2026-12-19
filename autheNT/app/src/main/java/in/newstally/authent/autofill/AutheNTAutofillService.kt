@@ -224,7 +224,7 @@ class AutheNTAutofillService : AutofillService() {
             }
             if (hints.any {
                     it == View.AUTOFILL_HINT_PASSWORD ||
-                        it == View.AUTOFILL_HINT_NEW_PASSWORD
+                        it == "newPassword" || it == "new_password"
                 }
             ) {
                 if (fields.passwordId == null) fields.passwordId = id
