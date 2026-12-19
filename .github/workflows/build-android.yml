@@ -146,6 +146,7 @@ jobs:
           python3 scripts/patch-android-permissions.py android/app/src/main/AndroidManifest.xml
           python3 scripts/inject-android-native-plugins.py android
           python3 scripts/inject-android-widgets.py android
+          python3 scripts/inject-android-widget-collection.py android
           "$RUNNER_TEMP/nt-icon-tools/bin/python" - <<'PY'
           from pathlib import Path
           from PIL import Image
@@ -185,6 +186,9 @@ jobs:
           expected_receivers = {".widgets.NewsTallySearchWidgetProvider", ".widgets.NewsTallyLatestWidgetProvider"}
           if not expected_receivers.issubset(receivers):
               raise SystemExit(f"Android widget receivers are missing: {expected_receivers - receivers}")
+          services = {node.get(android_name, "") for node in application.findall("service")}
+          if ".widgets.NewsTallyRemoteViewsService" not in services:
+              raise SystemExit("Android Latest News RemoteViewsService is missing.")
           for receiver in application.findall("receiver"):
               for metadata in receiver.findall("meta-data"):
                   if metadata.get(android_name) == "android.appwidget.provider":
@@ -192,7 +196,7 @@ jobs:
                       if not resource_name:
                           raise SystemExit("Widget provider metadata has no XML resource.")
                       ET.parse(res / "xml" / (resource_name + ".xml"))
-          allowed = {"LinearLayout", "FrameLayout", "RelativeLayout", "GridLayout", "TextView", "ImageView", "Button", "ImageButton", "ProgressBar", "Chronometer", "AnalogClock", "ViewStub", "CheckBox", "Switch", "RadioButton"}
+          allowed = {"LinearLayout", "FrameLayout", "RelativeLayout", "GridLayout", "ListView", "TextView", "ImageView", "Button", "ImageButton", "ProgressBar", "Chronometer", "AnalogClock", "ViewStub", "CheckBox", "Switch", "RadioButton"}
           for path in (res / "layout").glob("nt_widget_*.xml"):
               layout = ET.parse(path).getroot()
               unsupported = sorted({node.tag for node in layout.iter()} - allowed)
