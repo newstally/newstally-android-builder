@@ -1,0 +1,637 @@
+package in.newstally.authent
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Password
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Divider
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import in.newstally.authent.auth.TotpGenerator
+import in.newstally.authent.data.EntryKind
+import in.newstally.authent.data.VaultItem
+import in.newstally.authent.security.VaultSession
+import in.newstally.authent.security.VaultStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.security.SecureRandom
+
+private val Navy = Color(0xFF101A33)
+private val Blue = Color(0xFF2869D0)
+private val Canvas = Color(0xFFF4F6FA)
+private val Muted = Color(0xFF68758B)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        window.statusBarColor = android.graphics.Color.rgb(16, 26, 51)
+        window.navigationBarColor = android.graphics.Color.rgb(16, 26, 51)
+        val store = VaultStore(applicationContext)
+        setContent { AutheNTApp(store = store, activity = this) }
+    }
+}
+
+@Composable
+private fun AutheNTApp(store: VaultStore, activity: Activity) {
+    val context = LocalContext.current
+    val preferences = remember { context.getSharedPreferences("authent_ui", Activity.MODE_PRIVATE) }
+    var language by rememberSaveable { mutableStateOf(preferences.getString("language", "en") ?: "en") }
+    var hasVault by remember { mutableStateOf(store.hasVault()) }
+    var unlocked by remember { mutableStateOf(VaultSession.isUnlocked()) }
+    var entries by remember { mutableStateOf(if (unlocked) store.load() else emptyList()) }
+    var masterPassword by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(unlocked) {
+        while (unlocked) {
+            delay(5_000)
+            if (!VaultSession.isUnlocked()) {
+                unlocked = false
+                entries = emptyList()
+                masterPassword = ""
+                error = text(language, "Vault locked after inactivity.", "निष्क्रियता के कारण वॉल्ट लॉक हो गया।")
+            }
+        }
+    }
+
+    MaterialTheme(
+        colorScheme = lightColorScheme(
+            primary = Blue,
+            onPrimary = Color.White,
+            secondary = Navy,
+            background = Canvas,
+            surface = Color.White,
+            onSurface = Navy,
+            onBackground = Navy
+        )
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = Canvas) {
+            if (!unlocked) {
+                UnlockScreen(
+                    language = language,
+                    hasVault = hasVault,
+                    password = masterPassword,
+                    onPasswordChange = { masterPassword = it; error = "" },
+                    busy = busy,
+                    error = error,
+                    onSubmit = {
+                        if (masterPassword.isBlank()) {
+                            error = text(language, "Enter your master password.", "मास्टर पासवर्ड दर्ज करें।")
+                        } else {
+                            busy = true
+                            error = ""
+                            val password = masterPassword.toCharArray()
+                            scope.launch {
+                                val success = withContext(Dispatchers.IO) {
+                                    if (hasVault) {
+                                        store.unlock(password)
+                                    } else {
+                                        runCatching { store.create(password) }.isSuccess
+                                    }
+                                }
+                                busy = false
+                                masterPassword = ""
+                                if (success) {
+                                    hasVault = true
+                                    entries = withContext(Dispatchers.IO) { store.load() }
+                                    unlocked = true
+                                } else {
+                                    error = text(language, "Could not unlock the vault. Check your password and try again.", "वॉल्ट अनलॉक नहीं हुआ। पासवर्ड जाँचकर दोबारा कोशिश करें।")
+                                }
+                            }
+                        }
+                    },
+                    onLanguage = {
+                        language = if (language == "en") "hi" else "en"
+                        preferences.edit().putString("language", language).apply()
+                    }
+                )
+            } else if (selectedTab == 3) {
+                SettingsScreen(
+                    language = language,
+                    onLanguage = {
+                        language = if (language == "en") "hi" else "en"
+                        preferences.edit().putString("language", language).apply()
+                    },
+                    onAutofill = {
+                        runCatching {
+                            activity.startActivity(
+                                Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:" + activity.packageName))
+                            )
+                        }.onFailure {
+                            Toast.makeText(context, text(language, "Open Android Settings to choose autheNT as Autofill.", "Android Settings में autheNT को Autofill चुनें।"), Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    onLock = {
+                        store.lock()
+                        entries = emptyList()
+                        unlocked = false
+                        selectedTab = 0
+                    }
+                )
+            } else {
+                VaultHome(
+                    language = language,
+                    selectedTab = selectedTab,
+                    onTabChange = { selectedTab = it },
+                    entries = entries,
+                    onAdd = { item ->
+                        val updated = entries + item
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { store.save(updated) } }
+                                .onSuccess { entries = updated }
+                                .onFailure { Toast.makeText(context, it.message ?: "Could not save entry", Toast.LENGTH_LONG).show() }
+                        }
+                    },
+                    onDelete = { item ->
+                        val updated = entries.filterNot { it.id == item.id }
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { store.save(updated) } }
+                                .onSuccess { entries = updated }
+                                .onFailure { Toast.makeText(context, it.message ?: "Could not delete entry", Toast.LENGTH_LONG).show() }
+                        }
+                    },
+                    onSettings = { selectedTab = 3 }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnlockScreen(
+    language: String,
+    hasVault: Boolean,
+    password: String,
+    onPasswordChange: (String) -> Unit,
+    busy: Boolean,
+    error: String,
+    onSubmit: () -> Unit,
+    onLanguage: () -> Unit
+) {
+    var visible by rememberSaveable { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onLanguage) {
+                Icon(Icons.Outlined.Language, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (language == "en") "हिन्दी" else "English")
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Box(
+            modifier = Modifier.size(78.dp).background(Navy, RoundedCornerShape(25.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Outlined.Shield, contentDescription = null, tint = Color.White, modifier = Modifier.size(42.dp))
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("autheNT", color = Navy, fontSize = 31.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.2).sp)
+        Text(
+            text(language, "Your secure sign-in vault", "आपका सुरक्षित साइन-इन वॉल्ट"),
+            color = Muted, fontSize = 14.sp
+        )
+        Spacer(Modifier.height(34.dp))
+        Text(
+            text(language, if (hasVault) "Welcome back" else "Create your vault", if (hasVault) "वापसी पर स्वागत है" else "अपना वॉल्ट बनाएँ"),
+            color = Navy, fontSize = 22.sp, fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text(language,
+                if (hasVault) "Enter your master password to unlock your encrypted vault."
+                else "Choose a strong master password with at least 12 characters. It cannot be reset by NewsTally.",
+                if (hasVault) "एन्क्रिप्टेड वॉल्ट अनलॉक करने के लिए मास्टर पासवर्ड दर्ज करें।"
+                else "कम से कम 12 अक्षरों का मज़बूत मास्टर पासवर्ड चुनें। NewsTally इसे रीसेट नहीं कर सकता।"),
+            color = Muted, fontSize = 12.sp, lineHeight = 19.sp
+        )
+        Spacer(Modifier.height(22.dp))
+        OutlinedTextField(
+            value = password,
+            onValueChange = onPasswordChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(text(language, "Master password", "मास्टर पासवर्ड")) },
+            singleLine = true,
+            visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = { visible = !visible }) {
+                    Icon(if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, contentDescription = text(language, "Show password", "पासवर्ड दिखाएँ"))
+                }
+            }
+        )
+        if (error.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(error, color = Color(0xFFB3261E), fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = onSubmit, enabled = !busy && password.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
+            Icon(Icons.Outlined.Lock, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (busy) text(language, "Please wait…", "कृपया प्रतीक्षा करें…") else text(language, if (hasVault) "Unlock vault" else "Create encrypted vault", if (hasVault) "वॉल्ट अनलॉक करें" else "एन्क्रिप्टेड वॉल्ट बनाएँ"))
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Security, tint = Blue, modifier = Modifier.size(15.dp), contentDescription = null)
+            Spacer(Modifier.width(6.dp))
+            Text(text(language, "Encrypted on this device", "इस डिवाइस पर एन्क्रिप्टेड"), color = Muted, fontSize = 11.sp)
+        }
+        Spacer(Modifier.weight(1f))
+        Text(text(language, "No account required · Works offline", "अकाउंट ज़रूरी नहीं · ऑफलाइन काम करता है"), color = Muted, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun VaultHome(
+    language: String,
+    selectedTab: Int,
+    onTabChange: (Int) -> Unit,
+    entries: List<VaultItem>,
+    onAdd: (VaultItem) -> Unit,
+    onDelete: (VaultItem) -> Unit,
+    onSettings: () -> Unit
+) {
+    var addOpen by remember { mutableStateOf(false) }
+    var nowSeconds by remember { mutableIntStateOf((System.currentTimeMillis() / 1000L).toInt()) }
+    var search by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowSeconds = (System.currentTimeMillis() / 1000L).toInt()
+            delay(1_000)
+        }
+    }
+
+    val visibleEntries = entries.filter { item ->
+        val typeMatch = when (selectedTab) {
+            1 -> item.kind == EntryKind.TOTP
+            2 -> item.kind == EntryKind.LOGIN
+            else -> true
+        }
+        typeMatch && (item.title.contains(search, true) || item.username.contains(search, true) || item.website.contains(search, true))
+    }
+
+    Scaffold(
+        containerColor = Canvas,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("autheNT", color = Navy, fontWeight = FontWeight.Black, fontSize = 21.sp)
+                        Text(text(language, "Your secure vault", "आपका सुरक्षित वॉल्ट"), color = Muted, fontSize = 10.sp)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onSettings) {
+                        Icon(Icons.Outlined.Settings, contentDescription = text(language, "Settings", "सेटिंग्स"), tint = Navy)
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = { addOpen = true }, containerColor = Blue, contentColor = Color.White) {
+                Icon(Icons.Outlined.Add, contentDescription = text(language, "Add entry", "एंट्री जोड़ें"))
+            }
+        },
+        bottomBar = {
+            NavigationBar(containerColor = Color.White) {
+                NavigationBarItem(selected = selectedTab == 0, onClick = { onTabChange(0) }, icon = { Icon(Icons.Outlined.Shield, contentDescription = null) }, label = { Text(text(language, "Home", "होम")) })
+                NavigationBarItem(selected = selectedTab == 1, onClick = { onTabChange(1) }, icon = { Icon(Icons.Outlined.Security, contentDescription = null) }, label = { Text(text(language, "Codes", "कोड")) })
+                NavigationBarItem(selected = selectedTab == 2, onClick = { onTabChange(2) }, icon = { Icon(Icons.Outlined.Key, contentDescription = null) }, label = { Text(text(language, "Passwords", "पासवर्ड")) })
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)
+                .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Navy)) {
+                Row(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text(language, "Protected on this device", "इस डिवाइस पर सुरक्षित"), color = Color(0xFFB8CCF2), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(entries.size.toString() + " " + text(language, "saved items", "सेव एंट्री"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 23.sp)
+                        Text(text(language, "Encrypted vault · Offline ready", "एन्क्रिप्टेड वॉल्ट · ऑफलाइन"), color = Color(0xFFCFD9EC), fontSize = 10.sp)
+                    }
+                    Box(Modifier.size(48.dp).background(Color(0xFF233D69), CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Lock, tint = Color.White, contentDescription = null, modifier = Modifier.size(25.dp))
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(),
+                label = { Text(text(language, "Search your vault", "वॉल्ट में खोजें")) },
+                singleLine = true, shape = RoundedCornerShape(14.dp)
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when (selectedTab) {
+                        1 -> text(language, "Authenticator codes", "ऑथेंटिकेटर कोड")
+                        2 -> text(language, "Saved passwords", "सेव पासवर्ड")
+                        else -> text(language, "Your entries", "आपकी एंट्री")
+                    },
+                    color = Navy, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f)
+                )
+                Text(entries.size.toString(), color = Muted, fontSize = 11.sp)
+            }
+            if (visibleEntries.isEmpty()) {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Outlined.Key, tint = Blue, modifier = Modifier.size(32.dp), contentDescription = null)
+                        Spacer(Modifier.height(10.dp))
+                        Text(text(language, "Your vault is ready", "आपका वॉल्ट तैयार है"), color = Navy, fontWeight = FontWeight.Bold)
+                        Text(text(language, "Add your first password or authenticator setup key.", "अपना पहला पासवर्ड या ऑथेंटिकेटर सेटअप की जोड़ें।"), color = Muted, fontSize = 11.sp)
+                    }
+                }
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                    items(visibleEntries, key = { it.id }) { item ->
+                        EntryCard(item = item, language = language, nowSeconds = nowSeconds.toLong(), onDelete = { onDelete(item) })
+                    }
+                    item { Spacer(Modifier.height(80.dp)) }
+                }
+            }
+        }
+    }
+
+    if (addOpen) {
+        AddEntryDialog(language = language, onDismiss = { addOpen = false }, onSave = {
+            onAdd(it)
+            addOpen = false
+            search = ""
+            onTabChange(if (it.kind == EntryKind.TOTP) 1 else 2)
+        })
+    }
+}
+
+@Composable
+private fun EntryCard(item: VaultItem, language: String, nowSeconds: Long, onDelete: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    var revealed by rememberSaveable(item.id) { mutableStateOf(false) }
+    val isTotp = item.kind == EntryKind.TOTP
+    val code = remember(item.secret, nowSeconds / 30L, isTotp) {
+        if (isTotp) runCatching { TotpGenerator.generate(item.secret, nowSeconds) }.getOrNull() else null
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+        Column(Modifier.fillMaxWidth().padding(15.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(37.dp).background(if (isTotp) Color(0xFFEAF1FF) else Color(0xFFEFF2F7), RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
+                    Icon(if (isTotp) Icons.Outlined.Security else Icons.Outlined.Key, tint = Blue, contentDescription = null)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(item.title, color = Navy, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(if (item.website.isNotBlank()) item.website else item.username, color = Muted, fontSize = 10.sp)
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Outlined.DeleteOutline, tint = Muted, contentDescription = text(language, "Delete entry", "एंट्री हटाएँ"))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Divider(color = Color(0xFFEFF1F5))
+            Spacer(Modifier.height(10.dp))
+            if (isTotp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(code ?: text(language, "Invalid secret", "गलत secret"), color = if (code == null) Color(0xFFB3261E) else Blue, fontWeight = FontWeight.ExtraBold, fontSize = 25.sp, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
+                    Text((30 - (nowSeconds % 30)).toString() + "s", color = Muted, fontSize = 11.sp)
+                    IconButton(onClick = { if (code != null) clipboard.setText(AnnotatedString(code)) }) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = text(language, "Copy code", "कोड कॉपी करें"), tint = Blue)
+                    }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (revealed) item.secret else "••••••••••••",
+                        color = Navy, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { revealed = !revealed }) {
+                        Icon(if (revealed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, contentDescription = text(language, "Reveal password", "पासवर्ड दिखाएँ"), tint = Muted)
+                    }
+                    IconButton(onClick = {
+                        clipboard.setText(AnnotatedString(item.secret))
+                        Toast.makeText(context, text(language, "Copied to clipboard", "क्लिपबोर्ड पर कॉपी किया"), Toast.LENGTH_SHORT).show()
+                    }) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = text(language, "Copy password", "पासवर्ड कॉपी करें"), tint = Blue)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddEntryDialog(language: String, onDismiss: () -> Unit, onSave: (VaultItem) -> Unit) {
+    var kind by remember { mutableStateOf(EntryKind.LOGIN) }
+    var title by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf("") }
+    var website by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var showSecret by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text(language, "Add to your vault", "वॉल्ट में जोड़ें"), color = Navy, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChoice(text(language, "Password", "पासवर्ड"), kind == EntryKind.LOGIN) { kind = EntryKind.LOGIN }
+                    FilterChoice(text(language, "Authenticator", "ऑथेंटिकेटर"), kind == EntryKind.TOTP) { kind = EntryKind.TOTP }
+                }
+                OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text(text(language, "Account / service name", "अकाउंट / सेवा का नाम")) }, singleLine = true)
+                if (kind == EntryKind.LOGIN) {
+                    OutlinedTextField(username, { username = it }, modifier = Modifier.fillMaxWidth(), label = { Text(text(language, "Username or email", "यूज़रनेम या ईमेल")) }, singleLine = true)
+                    OutlinedTextField(website, { website = it }, modifier = Modifier.fillMaxWidth(), label = { Text(text(language, "Website or app package", "वेबसाइट या ऐप पैकेज")) }, singleLine = true)
+                }
+                OutlinedTextField(
+                    secret, { secret = it }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text(if (kind == EntryKind.LOGIN) text(language, "Password", "पासवर्ड") else text(language, "Base32 setup key", "Base32 सेटअप की")) },
+                    singleLine = true,
+                    visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = { IconButton(onClick = { showSecret = !showSecret }) { Icon(if (showSecret) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, contentDescription = null) } }
+                )
+                if (kind == EntryKind.LOGIN) {
+                    OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), label = { Text(text(language, "Secure note (optional)", "सुरक्षित नोट (वैकल्पिक)")) }, minLines = 2)
+                    TextButton(onClick = { secret = generatePassword() }) { Text(text(language, "Generate strong password", "मज़बूत पासवर्ड बनाएँ")) }
+                } else {
+                    Text(text(language, "QR scanning will be added in a later update. Add the setup key manually for now.", "QR स्कैनिंग बाद के अपडेट में आएगी। अभी सेटअप की मैन्युअली जोड़ें।"), color = Muted, fontSize = 10.sp)
+                }
+                if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), fontSize = 11.sp)
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                if (title.isBlank() || secret.isBlank()) {
+                    error = text(language, "Enter a name and secret.", "नाम और secret दर्ज करें।")
+                } else if (kind == EntryKind.TOTP && !TotpGenerator.isValidSecret(secret)) {
+                    error = text(language, "Enter a valid Base32 setup key.", "सही Base32 सेटअप की दर्ज करें।")
+                } else {
+                    onSave(VaultItem(kind = kind, title = title.trim(), username = username.trim(), secret = secret.trim(), website = website.trim(), notes = notes.trim()))
+                }
+            }) { Text(text(language, "Save securely", "सुरक्षित सेव करें")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(text(language, "Cancel", "रद्द करें")) } },
+        containerColor = Color.White
+    )
+}
+
+@Composable
+private fun FilterChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    if (selected) {
+        Button(onClick = onClick, modifier = Modifier.height(38.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)) { Text(label, fontSize = 11.sp) }
+    } else {
+        OutlinedButton(onClick = onClick, modifier = Modifier.height(38.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)) { Text(label, fontSize = 11.sp) }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    language: String,
+    onLanguage: () -> Unit,
+    onAutofill: () -> Unit,
+    onLock: () -> Unit
+) {
+    Scaffold(
+        containerColor = Canvas,
+        topBar = {
+            TopAppBar(title = { Text(text(language, "Settings", "सेटिंग्स"), color = Navy, fontWeight = FontWeight.Bold) })
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(17.dp)) {
+                    Text(text(language, "Security", "सुरक्षा"), color = Navy, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(text(language, "Your vault is encrypted on this device. It is not uploaded to a NewsTally server.", "आपका वॉल्ट इस डिवाइस पर एन्क्रिप्टेड है। इसे NewsTally सर्वर पर अपलोड नहीं किया जाता।"), color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(12.dp))
+                    FilledTonalButton(onClick = onAutofill, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.Password, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(text(language, "Set up Android Autofill", "Android ऑटोफिल सेट करें"))
+                    }
+                }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                Row(Modifier.fillMaxWidth().clickable(onClick = onLanguage).padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Language, tint = Blue, contentDescription = null)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(text(language, "App language", "ऐप की भाषा"), color = Navy, fontWeight = FontWeight.Bold)
+                        Text(if (language == "en") "English" else "हिन्दी", color = Muted, fontSize = 11.sp)
+                    }
+                    Text(text(language, "Change", "बदलें"), color = Blue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(17.dp)) {
+                    Text(text(language, "Backup", "बैकअप"), color = Navy, fontWeight = FontWeight.Bold)
+                    Text(text(language, "Encrypted Google Drive backup is planned and is not available in this alpha.", "एन्क्रिप्टेड Google Drive बैकअप की योजना है, लेकिन इस alpha में उपलब्ध नहीं है।"), color = Muted, fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            OutlinedButton(onClick = onLock, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+                Icon(Icons.Outlined.Lock, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(text(language, "Lock vault", "वॉल्ट लॉक करें"))
+            }
+            Text("autheNT · 0.1.0-alpha", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        }
+    }
+}
+
+private fun generatePassword(): String {
+    val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#%+-_"
+    val random = SecureRandom()
+    return buildString { repeat(20) { append(alphabet[random.nextInt(alphabet.length)]) } }
+}
+
+private fun text(language: String, english: String, hindi: String): String =
+    if (language == "hi") hindi else english
