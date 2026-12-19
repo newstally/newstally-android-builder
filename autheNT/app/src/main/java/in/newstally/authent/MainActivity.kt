@@ -187,7 +187,13 @@ private fun AutheNTApp(store: VaultStore, activity: FragmentActivity) {
                     if (enrolling) store.prepareBiometricEnrollmentCipher() else store.prepareBiometricUnlockCipher()
                 }
             }.getOrElse {
-                Toast.makeText(context, it.message ?: "Biometric unlock is unavailable.", Toast.LENGTH_LONG).show()
+                if (!enrolling) {
+                    // Biometric enrollment may be invalidated after lock-screen or
+                    // fingerprint changes; fall back cleanly to the master password.
+                    store.disableBiometricUnlock()
+                    biometricEnabled = false
+                }
+                Toast.makeText(context, it.message ?: "Biometric unlock is unavailable. Use your master password.", Toast.LENGTH_LONG).show()
                 return@launch
             }
             val prompt = BiometricPrompt(
