@@ -1,0 +1,66 @@
+NEWS TALLY AUTHeNT SOFTWARE LICENSE
+Version 1.0 — 19 December 2026
+
+Copyright (c) 2026 NewsTally Media. All rights reserved.
+
+1. LICENSOR AND SCOPE
+
+This license is granted by NewsTally Media ("NewsTally", "we", "us") for the autheNT Android application, its original source code, visual design, artwork, name and accompanying documentation (collectively, the "Software"), except for third-party components that are identified in the applicable notices and remain under their own licenses.
+
+2. PERSONAL USE LICENSE
+
+Subject to this license, NewsTally grants the individual who downloads the Software a limited, revocable, non-exclusive, non-transferable, worldwide license to:
+(a) install and run the Software on Android devices that the individual owns or is authorised to use; and
+(b) make a reasonable backup copy of the installer for the individual's own personal use.
+
+The alpha preview is provided free of charge. This does not create a promise that future editions, services or support will also be free.
+
+3. RESTRICTIONS
+
+Except where applicable law expressly prevents a restriction, you must not:
+(a) sell, rent, lease, sublicense, publish, mirror or redistribute the Software or its installer;
+(b) modify, adapt, translate, create derivative works from, or remove proprietary notices from the Software;
+(c) reverse engineer, decompile or disassemble the Software, except to the limited extent that applicable law expressly permits it;
+(d) use the NewsTally or autheNT names, logos or marks to imply endorsement or affiliation without written permission; or
+(e) use the Software to violate law, compromise another person's account, or access credentials without authority.
+
+4. OWNERSHIP
+
+The Software is licensed, not sold. NewsTally and its licensors retain all rights, title and interest in the Software, including copyright, design rights and trademarks. No rights are granted except those expressly stated in this license.
+
+5. THIRD-PARTY SOFTWARE
+
+The Software may include open-source or third-party components. Those components are governed by their respective license terms, which take precedence over this license for the relevant component. See THIRD_PARTY_NOTICES.md where included.
+
+6. SECURITY AND ALPHA SOFTWARE
+
+The alpha preview is experimental software and has not been represented as independently audited or certified. You are responsible for choosing a strong master password, protecting your device, keeping secure backups of credentials before importing them, and confirming that you are using an authentic NewsTally distribution. Do not rely on an alpha build as the only copy of critical credentials.
+
+7. NO WARRANTY
+
+To the maximum extent permitted by applicable law, the Software is provided "AS IS" and "AS AVAILABLE", without warranties of any kind, express or implied, including merchantability, fitness for a particular purpose, non-infringement, availability, accuracy or error-free operation.
+
+Nothing in this license excludes a consumer right or other protection that cannot lawfully be excluded in your jurisdiction.
+
+8. LIMITATION OF LIABILITY
+
+To the maximum extent permitted by applicable law, NewsTally will not be liable for indirect, incidental, special, exemplary or consequential loss, loss of profits, loss of data, loss of access to accounts, or business interruption arising from use of or inability to use the Software. Where liability cannot be excluded, it is limited to the minimum extent permitted by law.
+
+9. TERMINATION
+
+This license ends automatically if you materially breach its terms. On termination, stop using and delete copies of the Software in your possession. Sections concerning ownership, restrictions, warranty, liability and interpretation continue to apply.
+
+10. UPDATES AND CHANGES
+
+NewsTally may issue updates, replace preview builds, change features or discontinue the Software. Updates are subject to this license unless a separate license accompanies them. Android may display its own installation or update confirmation.
+
+11. GOVERNING LAW AND CONTACT
+
+This license is governed by the laws of India, without excluding mandatory consumer protections. Questions or permission requests may be sent through the official NewsTally contact page:
+
+https://newstally.in/contact
+
+Official product information:
+https://newstally.in/ntstore
+
+END OF LICENSE
