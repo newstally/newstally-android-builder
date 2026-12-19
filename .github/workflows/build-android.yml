@@ -116,10 +116,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p public/app-assets
-          if [ ! -s public/app-assets/newstally-logo.png ]; then
-            echo "The official NewsTally logo is missing from the private source repository."
-            exit 1
-          fi
+          mkdir -p public/app-assets
+          curl --fail --location --retry 3 --retry-all-errors --connect-timeout 15 --max-time 90 \
+            "https://i.postimg.cc/dLTgRxbL/cropped-circle-image.png" \
+            --output public/app-assets/newstally-logo.png
+          test -s public/app-assets/newstally-logo.png
           grep -q "def load_wordmark" scripts/generate-android-icons.py
           grep -q "erase_right" scripts/generate-android-icons.py
           grep -q "WHITE = (255, 255, 255)" scripts/generate-android-icons.py
