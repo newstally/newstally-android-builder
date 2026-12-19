@@ -63,3 +63,6 @@ Build locally with Java 17 and Android SDK 35:
 The debug APK is written to:
 
     autheNT/app/build/outputs/apk/debug/app-debug.apk
+
+
+Latest alpha note: native-app Autofill is certificate-bound and fails closed. Web-origin filling remains disabled pending Digital Asset Links validation.
