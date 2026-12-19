@@ -1,1 +1,3 @@
 Deploy latest verified NewsTally production bundle.
+
+Verified Chrome-UA endpoint checks; rerun production deploy confirmation.
