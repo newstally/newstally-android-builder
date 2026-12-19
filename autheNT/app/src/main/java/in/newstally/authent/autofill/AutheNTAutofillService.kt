@@ -1,4 +1,4 @@
-package in.newstally.authent.autofill
+package com.newstally.authent.autofill
 
 import android.app.assist.AssistStructure
 import android.service.autofill.AutofillService
@@ -12,9 +12,9 @@ import android.view.View
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
-import in.newstally.authent.data.EntryKind
-import in.newstally.authent.security.VaultSession
-import in.newstally.authent.security.VaultStore
+import com.newstally.authent.data.EntryKind
+import com.newstally.authent.security.VaultSession
+import com.newstally.authent.security.VaultStore
 import java.net.URI
 import java.util.Locale
 
