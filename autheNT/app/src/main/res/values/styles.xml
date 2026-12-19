@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.AutheNT" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#326FE4</item>
+        <item name="android:statusBarColor">#0E142B</item>
+        <item name="android:navigationBarColor">#0E142B</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#F4F6FA</item>
+    </style>
+</resources>
