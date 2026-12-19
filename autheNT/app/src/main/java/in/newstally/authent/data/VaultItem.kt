@@ -14,6 +14,7 @@ data class VaultItem(
     val username: String = "",
     val secret: String,
     val website: String = "",
+    val appSigningCertSha256: String = "",
     val notes: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 )
