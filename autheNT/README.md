@@ -64,3 +64,13 @@ The debug APK is written to:
     autheNT/app/build/outputs/apk/debug/app-debug.apk
 
 The vault and credential values remain on-device. CSV import reads the selected document through Android's content provider, parses it in memory and writes only the imported records into the encrypted vault.
+
+
+## License and distribution
+
+- [NewsTally autheNT Software License](LICENSE)
+- [End User License Agreement](EULA.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md)
+- [Android developer verification preparation](../ANDROID_DEVELOPER_VERIFICATION.md)
+
+The free Android Developer Console Limited distribution account is intended for personal/closed testing and is limited to a maximum of 50 authorized devices. It is not the unrestricted public-store plan. See the verification guide before registering the package; the current CI debug APK is not signed with a stable release key.
