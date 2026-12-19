@@ -917,13 +917,12 @@ private fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onLegal)
             ) {
                 Row(Modifier.fillMaxWidth().padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Info, tint = Blue, contentDescription = null)
+                    Icon(Icons.Outlined.Lock, tint = Blue, contentDescription = null)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(text(language, "Legal & license", "कानूनी जानकारी और लाइसेंस"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                         Text(text(language, "NewsTally software license and end-user agreement", "NewsTally सॉफ़्टवेयर लाइसेंस और उपयोगकर्ता समझौता"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
-                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, tint = MaterialTheme.colorScheme.onSurfaceVariant, contentDescription = null)
                 }
             }
             Spacer(Modifier.height(8.dp))
