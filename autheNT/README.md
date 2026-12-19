@@ -21,7 +21,7 @@ It is kept separate from the NewsTally reader app.
 - Password/login entries, password generation and manually-added Base32 TOTP entries.
 - RFC 6238 TOTP (HMAC-SHA1, six digits, 30 seconds by default).
 - CSV password import through Android's file picker. Supports common exports with fields such as `name,title,url,website,username,email,password,secret,note,notes`, quoted commas and escaped quotes. Import is previewed and confirmed before merging.
-- Android AutofillService returns save metadata for compatible login/signup fields. Android displays its system save confirmation; credentials are added only after that save action is accepted and the vault is unlocked.
+- Android AutofillService returns save metadata for compatible login/signup fields. Android displays its system save confirmation; credentials are added only after that save action is accepted. If the vault is locked, a short-lived in-memory hand-off opens autheNT for local authentication before the credential is added.
 - Autofill matching for native apps is bound to the installed app signing-certificate fingerprint captured at save time.
 - Website credentials can be saved for the exact browser-provided host when a compatible browser exposes the web domain. Website credential filling is deliberately disabled until Digital Asset Links domain-to-app verification and the required per-dataset warning/confirmation flow are implemented.
 - App screenshots protected using Android `FLAG_SECURE`.
@@ -33,7 +33,7 @@ autheNT does not inspect arbitrary screens or intercept arbitrary login forms. A
 
 Native app credentials are matched by package plus signing-certificate fingerprint. Web credentials are matched against the web domain supplied by the browser; the browser and Android's domain trust checks may restrict filling on some sites. No password-manager can guarantee a save prompt on every app or site.
 
-Keep the vault unlocked while completing a sign-up or login that should be saved. If the vault is locked or Android has stopped the app process when Android calls the save service, autheNT fails closed instead of writing an unencrypted pending credential. Reopen and unlock autheNT before retrying the login/signup flow.
+If Android kills the app process between the save prompt and the unlock hand-off, the short-lived in-memory credential is discarded and must be saved again. No pending credential is written as plaintext or persisted as a temporary file.
 
 ## Not included yet — do not treat this preview as a production release
 
