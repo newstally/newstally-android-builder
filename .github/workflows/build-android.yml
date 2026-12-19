@@ -164,13 +164,38 @@ jobs:
                   raise SystemExit(f"Required native widget resource is missing: {path}")
           for path in (res/"xml/nt_widget_search_info.xml", res/"xml/nt_widget_latest_info.xml"):
               ET.parse(path)
-          manifest = Path("android/app/src/main/AndroidManifest.xml").read_text()
-          for receiver in ("NewsTallySearchWidgetProvider", "NewsTallyLatestWidgetProvider"):
-              if receiver not in manifest:
-                  raise SystemExit(f"Android manifest is missing {receiver}.")
-          if 'android:icon="@mipmap/ic_launcher"' not in manifest or 'android:roundIcon="@mipmap/ic_launcher_round"' not in manifest:
-              raise SystemExit("Android manifest is not using the official NewsTally launcher icon.")
-          print("Verified all NewsTally circular launcher icons, adaptive icon XML, manifest references and native splash artwork.")
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          manifest_tree = ET.parse(manifest_path)
+          manifest_root = manifest_tree.getroot()
+          ns = {"android": "http://schemas.android.com/apk/res/android"}
+          android_name = "{http://schemas.android.com/apk/res/android}name"
+          android_icon = "{http://schemas.android.com/apk/res/android}icon"
+          android_round_icon = "{http://schemas.android.com/apk/res/android}roundIcon"
+          application = manifest_root.find("application")
+          if application is None:
+              raise SystemExit("Android application node is missing.")
+          if application.get(android_icon) != "@mipmap/ic_launcher" or application.get(android_round_icon) != "@mipmap/ic_launcher_round":
+              raise SystemExit("Android application is not bound to the NewsTally launcher icon.")
+          main_activity = next((node for node in application.findall("activity") if node.get(android_name, "").endswith("MainActivity")), None)
+          if main_activity is None:
+              raise SystemExit("Android MainActivity is missing.")
+          if main_activity.get(android_icon) != "@mipmap/ic_launcher" or main_activity.get(android_round_icon) != "@mipmap/ic_launcher_round":
+              raise SystemExit("Android launcher Activity is not bound to the NewsTally icon.")
+          receivers = {node.get(android_name, "") for node in application.findall("receiver")}
+          expected_receivers = {".widgets.NewsTallySearchWidgetProvider", ".widgets.NewsTallyLatestWidgetProvider"}
+          if not expected_receivers.issubset(receivers):
+              raise SystemExit(f"Android widget receivers are missing: {expected_receivers - receivers}")
+          for receiver in application.findall("receiver"):
+              for metadata in receiver.findall("meta-data"):
+                  if metadata.get(android_name) == "android.appwidget.provider":
+                      ET.parse(res / metadata.get("{http://schemas.android.com/apk/res/android}resource", "").replace("@xml/", "xml/") + ".xml")
+          allowed = {"LinearLayout", "FrameLayout", "RelativeLayout", "GridLayout", "TextView", "ImageView", "Button", "ImageButton", "ProgressBar", "Chronometer", "AnalogClock", "ViewStub", "CheckBox", "Switch", "RadioButton"}
+          for path in (res / "layout").glob("nt_widget_*.xml"):
+              layout = ET.parse(path).getroot()
+              unsupported = sorted({node.tag for node in layout.iter()} - allowed)
+              if unsupported:
+                  raise SystemExit(f"{path.name} contains unsupported RemoteViews classes: {unsupported}")
+          print("Verified NewsTally application/activity icon bindings, widget receivers, provider XML and RemoteViews-safe layouts.")
           PY
 
       - name: Calculate next Android version
