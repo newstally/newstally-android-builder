@@ -33,7 +33,7 @@ jobs:
         with:
           gradle-version: '9.6.0'
 
-      - name: Configure Android SDK 36
+      - name: Configure Android SDK 37.2
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -48,7 +48,7 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          "$SDKMANAGER" "platform-tools" "platforms;android-37" "build-tools;36.0.0"
 
       - name: Fetch private native Android source branch
         env:
