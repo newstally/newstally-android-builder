@@ -23,7 +23,7 @@ It is kept separate from the NewsTally reader app.
 - CSV password import through Android's file picker. Supports common exports with fields such as `name,title,url,website,username,email,password,secret,note,notes`, quoted commas and escaped quotes. Import is previewed and confirmed before merging.
 - Android AutofillService returns save metadata for compatible login/signup fields. Android displays its system save confirmation; credentials are added only after that save action is accepted and the vault is unlocked.
 - Autofill matching for native apps is bound to the installed app signing-certificate fingerprint captured at save time.
-- Website fill uses the browser-provided web domain and is limited by browser/Android Autofill support and its domain trust checks.
+- Website credentials can be saved for the exact browser-provided host when a compatible browser exposes the web domain. Website credential filling is deliberately disabled until Digital Asset Links domain-to-app verification and the required per-dataset warning/confirmation flow are implemented.
 - App screenshots protected using Android `FLAG_SECURE`.
 - Android automatic backup is disabled for vault data.
 
@@ -33,7 +33,7 @@ autheNT does not inspect arbitrary screens or intercept arbitrary login forms. A
 
 Native app credentials are matched by package plus signing-certificate fingerprint. Web credentials are matched against the web domain supplied by the browser; the browser and Android's domain trust checks may restrict filling on some sites. No password-manager can guarantee a save prompt on every app or site.
 
-Keep the vault unlocked while completing a sign-up or login that should be saved. If the vault is locked when Android calls the save service, autheNT fails closed instead of writing an unencrypted pending credential.
+Keep the vault unlocked while completing a sign-up or login that should be saved. If the vault is locked or Android has stopped the app process when Android calls the save service, autheNT fails closed instead of writing an unencrypted pending credential. Reopen and unlock autheNT before retrying the login/signup flow.
 
 ## Not included yet — do not treat this preview as a production release
 
