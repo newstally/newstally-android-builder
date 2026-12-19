@@ -9,78 +9,102 @@ on:
   workflow_dispatch:
     inputs:
       source_ref:
-        description: Private NewsTally branch or tag to build
+        description: Private NewsTally native Kotlin branch or tag
         required: true
-        default: main
+        default: native-android-kotlin-migration
         type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: newstally-android-builder
+  group: newstally-android-native-release
   cancel-in-progress: false
 
 jobs:
-  build-android:
-    name: Build, sign and publish NewsTally APK
+  build-native-android:
+    name: Build, test, sign and publish native Kotlin APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
-      - name: Prepare Node.js 22 and Java 21
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Set up Java 21
+      - name: Prepare Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - name: Configure Android SDK 36
+
+      - name: Set up Gradle 9.6
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+
+      - name: Configure Android SDK 37.2
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
           if [ -z "$SDKMANAGER" ]; then
-            echo "Android SDK command-line tools are missing from this GitHub runner."
+            echo "::error::Android SDK command-line tools are missing."
             exit 1
           fi
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-      - name: Install Android SDK packages
-        run: |
-          set -euo pipefail
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          "$SDKMANAGER" "platform-tools" "platforms;android-37.2" "build-tools;36.0.0"
 
-      - name: Download private NewsTally source
+      - name: Fetch the private Kotlin-native Android source
         env:
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
           SOURCE_REF: ${{ inputs.source_ref }}
         run: |
           set -euo pipefail
-          SOURCE_REF="${SOURCE_REF:-main}"
+          SOURCE_REF="${SOURCE_REF:-native-android-kotlin-migration}"
           if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
-            echo "Missing SOURCE_REPO_TOKEN secret."
+            echo "::error::SOURCE_REPO_TOKEN is missing."
             exit 1
           fi
-          SOURCE_DIR="$RUNNER_TEMP/newstally-source"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-native-source"
           mkdir -p "$SOURCE_DIR"
           git -C "$SOURCE_DIR" init
           git -C "$SOURCE_DIR" remote add origin "https://github.com/newstally/newstallyv1.git"
           AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
           git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" fetch --depth 1 origin "$SOURCE_REF"
           git -C "$SOURCE_DIR" checkout --detach FETCH_HEAD
+          test -f "$SOURCE_DIR/native-android/settings.gradle.kts"
+          test -f "$SOURCE_DIR/native-android/app/src/main/java/in/newstally/app/MainActivity.kt"
+          if find "$SOURCE_DIR/native-android/app/src/main" -type f -name '*.java' -print -quit | grep -q .; then
+            echo "::error::Java source remains in the native application source set; migrate it to Kotlin before release."
+            exit 1
+          fi
           SOURCE_SHA="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
           echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
-          echo "Verified private source ref: $SOURCE_REF ($SOURCE_SHA)"
+          echo "Verified Kotlin-only native source: $SOURCE_REF ($SOURCE_SHA)"
 
-      - name: Configure persistent Android release signing
-        working-directory: ${{ runner.temp }}/newstally-source
+      - name: Read current public release metadata from private main
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" fetch --depth 1 origin refs/heads/main
+          git -C "$SOURCE_DIR" show FETCH_HEAD:public/apk/latest.json > "$RUNNER_TEMP/previous-newstally-release.json"
+          node - "$RUNNER_TEMP/previous-newstally-release.json" <<'NODE'
+          const fs = require('fs')
+          const metadata = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
+          if (metadata.packageName !== 'in.newstally.app') throw new Error('Existing NewsTally package ID changed.')
+          if (!Number.isInteger(metadata.versionCode) || metadata.versionCode < 29) throw new Error('Existing signed release metadata is invalid or unexpectedly old.')
+          if (metadata.signingCertificateSha256 !== '8af427bcca3bb20afc5396013d058e37b6101e5d61b785a6fdd4554d9b7ec1fe') {
+            throw new Error('Existing release certificate metadata does not match the persistent NewsTally signing key.')
+          }
+          console.log('Previous signed release: ' + metadata.version + ' (versionCode ' + metadata.versionCode + ').')
+          NODE
+
+      - name: Configure persistent NewsTally Android release signing
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -90,7 +114,7 @@ jobs:
           set -euo pipefail
           for key in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
             if [ -z "${!key:-}" ]; then
-              echo "Missing required Actions secret: $key"
+              echo "::error::Missing required Actions secret: $key"
               exit 1
             fi
           done
@@ -102,335 +126,143 @@ jobs:
           echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
           echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "Persistent NewsTally release keystore was opened successfully."
 
-      - name: Install web and Capacitor dependencies
-        working-directory: ${{ runner.temp }}/newstally-source
+      - name: Set next Android version and attach persistent signing config
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
           set -euo pipefail
-          npm ci --no-audit --no-fund
-          npm install --save-exact --no-audit --no-fund @capacitor/core@8 @capacitor/app@8
-          npm install --no-save --package-lock=false --no-audit --no-fund --prefer-offline @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8 @capacitor/splash-screen@8
-
-      - name: Generate the approved wordmark-based NewsTally app icon
-        working-directory: ${{ runner.temp }}/newstally-source
-        run: |
-          set -euo pipefail
-          WORDMARK=".github/brand/newstally-official-wordmark.webp"
-          if [ ! -s "$WORDMARK" ]; then
-            echo "The official NewsTally wordmark source is missing from private main."
-            exit 1
-          fi
-          grep -q "def load_wordmark" scripts/generate-android-icons.py
-          grep -q "def create_app_icon_master" scripts/generate-android-icons.py
-          grep -q "def make_widget_logos" scripts/generate-android-icons.py
-          grep -q "def compose_launcher_icon" scripts/generate-android-icons.py
-          grep -q "nt_splash_wordmark" scripts/generate-android-icons.py
-          grep -q '"launchShowDuration": 0' capacitor.config.json
-          grep -q "CENTER_INSIDE" capacitor.config.json
-          grep -q "AppTheme.NoActionBarLaunch" scripts/inject-android-native-plugins.py
-          python3 -m venv "$RUNNER_TEMP/nt-icon-tools"
-          "$RUNNER_TEMP/nt-icon-tools/bin/pip" install --disable-pip-version-check Pillow
-          "$RUNNER_TEMP/nt-icon-tools/bin/python" - <<'PY'
-          from pathlib import Path
-          from PIL import Image
-          wordmark = Image.open(Path(".github/brand/newstally-official-wordmark.webp"))
-          if wordmark.width < 400 or wordmark.height < 80 or wordmark.width / wordmark.height < 2.2:
-              raise SystemExit(f"NewsTally wordmark has unexpected dimensions: {wordmark.size}")
-          print(f"Verified official horizontal NewsTally wordmark: {wordmark.size}")
-          PY
-          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo "$WORDMARK" --web-assets public/app-assets
-          "$RUNNER_TEMP/nt-icon-tools/bin/python" - <<'PY'
-          from pathlib import Path
-          from PIL import Image
-          path = Path("public/app-assets/newstally-app-icon.webp")
-          with Image.open(path) as image:
-              if image.size != (512, 512) or image.mode != "RGBA":
-                  raise SystemExit(f"Generated NewsTally wordmark master must be transparent 512x512 RGBA, got {image.mode} {image.size}")
-              bounds = image.getchannel("A").getbbox()
-              if bounds is None or bounds[2] - bounds[0] < 420 or bounds[3] - bounds[1] > 170:
-                  raise SystemExit(f"Generated NewsTally icon does not contain the horizontal wordmark shape: {bounds}")
-              pixels = [image.getpixel((x, y)) for y in range(bounds[1], bounds[3], 3) for x in range(bounds[0], bounds[2], 3)]
-              solid = [pixel for pixel in pixels if pixel[3] > 220]
-              if not any(max(p[:3]) < 80 for p in solid) or not any(p[2] > p[0] + 35 for p in solid):
-                  raise SystemExit("Generated app icon must retain the black News and blue Tally wordmark.")
-              if any(p[0] > p[1] * 1.4 and p[0] > p[2] * 1.3 for p in solid):
-                  raise SystemExit("Generated app icon unexpectedly contains the removed red N mark.")
-          print(f"Verified transparent black/blue NewsTally wordmark asset: {bounds}")
-          PY
-          test -s public/app-assets/newstally-launcher-icon.png
-          echo "Generated launcher, native splash and both widget marks from the official horizontal NewsTally wordmark."
-
-      - name: Remove any legacy nested APK before web bundling
-        working-directory: ${{ runner.temp }}/newstally-source
-        run: |
-          set -euo pipefail
-          rm -f public/downloads/NewsTally.apk
-          if find public -type f -name '*.apk' -print -quit | grep -q .; then
-            echo "Unexpected APK found under public/: refusing to bundle an APK inside the Android app."
-            exit 1
-          fi
-
-      - name: Build NewsTally web application
-        working-directory: ${{ runner.temp }}/newstally-source
-        env:
-          VITE_NEWS_API_URL: https://newstally-api.newstallyofficial.workers.dev
-          VITE_LIVE_NEWS_API_URL: https://newstally-live-news.newstallyofficial.workers.dev
-          VITE_EDUCATION_API_URL: https://newstally-education.newstallyofficial.workers.dev
-          VITE_IPL_API_URL: https://newstally-ipl-api.newstallyofficial.workers.dev
-        run: npm run build
-
-      - name: Generate Android wrapper and NewsTally native plugins
-        working-directory: ${{ runner.temp }}/newstally-source
-        run: |
-          set -euo pipefail
-          npx cap add android
-          npx cap sync android
-          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo .github/brand/newstally-official-wordmark.webp --android-res android/app/src/main/res
-          python3 scripts/patch-android-permissions.py android/app/src/main/AndroidManifest.xml
-          python3 scripts/inject-android-native-plugins.py android
-          python3 scripts/inject-android-widgets.py android
-          python3 scripts/inject-android-widget-collection.py android
-          "$RUNNER_TEMP/nt-icon-tools/bin/python" - <<'PY'
-          from pathlib import Path
-          from PIL import Image, ImageChops
-          import json
-          import xml.etree.ElementTree as ET
-          res = Path("android/app/src/main/res")
-          for folder, size in (("mipmap-mdpi",48),("mipmap-hdpi",72),("mipmap-xhdpi",96),("mipmap-xxhdpi",144),("mipmap-xxxhdpi",192)):
-              image = Image.open(res / folder / "ic_launcher.png")
-              if image.size != (size,size):
-                  raise SystemExit(f"Launcher icon has incorrect dimensions in {folder}: {image.size}")
-          source_logo = Image.open(Path("public/app-assets/newstally-app-icon.webp")).convert("RGBA")
-          if source_logo.size != (512,512):
-              raise SystemExit(f"Approved NewsTally icon source must be 512x512, got {source_logo.size}")
-          if source_logo.getchannel("A").getextrema()[0] != 0:
-              raise SystemExit("Approved NewsTally icon source must retain transparent outer pixels.")
-          master = Image.open(Path("public/app-assets/newstally-launcher-icon.png")).convert("RGB")
-          if master.size != (512,512):
-              raise SystemExit(f"Square NewsTally icon export must be 512x512, got {master.size}")
-          logo_bounds = source_logo.getchannel("A").getbbox()
-          if logo_bounds is None or logo_bounds[2] - logo_bounds[0] < 440 or logo_bounds[3] - logo_bounds[1] > 150:
-              raise SystemExit(f"Transparent NewsTally wordmark is blank or malformed: {logo_bounds}")
-          expected_master = Image.new("RGBA", (512,512), (255,255,255,255))
-          expected_master.alpha_composite(source_logo)
-          if ImageChops.difference(master, expected_master.convert("RGB")).getbbox() is not None:
-              raise SystemExit("Launcher icon does not match the approved NewsTally wordmark on white.")
-          for folder, size in (("mipmap-mdpi",48),("mipmap-hdpi",72),("mipmap-xhdpi",96),("mipmap-xxhdpi",144),("mipmap-xxxhdpi",192)):
-              expected = master.resize((size,size), Image.Resampling.LANCZOS)
-              actual = Image.open(res / folder / "ic_launcher.png").convert("RGB")
-              if actual.size != (size,size) or ImageChops.difference(actual, expected).getbbox() is not None:
-                  raise SystemExit(f"{folder}/ic_launcher.png does not match the approved square logo artwork")
-          splash = Image.open(res / "drawable/nt_splash_wordmark.png").convert("RGBA")
-          if splash.width != 340 or not 70 <= splash.height <= 110:
-              raise SystemExit(f"Native splash must be a cropped 340dp-wide horizontal wordmark, got {splash.size}")
-          splash_bounds = splash.getchannel("A").getbbox()
-          if splash_bounds is None or splash_bounds[2] - splash_bounds[0] < 330:
-              raise SystemExit(f"Native splash wordmark is missing or too small: {splash_bounds}")
-          splash_rgb = splash.convert("RGB")
-          if not any(max(p) < 80 for p in splash_rgb.getdata()) or not any(p[2] > p[0] + 35 for p in splash_rgb.getdata()):
-              raise SystemExit("Splash must visibly contain both black News and blue Tally lettering.")
-          foreground = Image.open(res/"drawable/ic_launcher_foreground.png").convert("RGBA")
-          fg_rgb = foreground.convert("RGB")
-          if not any(max(p) < 80 for p in fg_rgb.getdata()) or not any(p[2] > p[0] + 35 for p in fg_rgb.getdata()):
-              raise SystemExit("Launcher foreground is missing visible black/blue NewsTally lettering.")
-          for path in (res/"drawable/nt_native_splash.xml",):
-              ET.parse(path)
-          if (res/"mipmap-anydpi-v26/ic_launcher.xml").exists() or (res/"mipmap-anydpi-v26/ic_launcher_round.xml").exists():
-              raise SystemExit("Adaptive launcher resources would override the visible full-wordmark PNG icon.")
-          splash_xml = (res/"drawable/nt_native_splash.xml").read_text(encoding="utf-8")
-          if 'android:gravity="center"' not in splash_xml or '@drawable/nt_splash_wordmark' not in splash_xml:
-              raise SystemExit("Native splash must center the cropped NewsTally wordmark, not a square logo image.")
-          native_colors = (res/"values/nt_native_colors.xml").read_text(encoding="utf-8")
-          if "#FFFFFF" not in native_colors:
-              raise SystemExit("Native splash must use the white NewsTally wordmark background.")
-          capacitor = json.loads(Path("capacitor.config.json").read_text(encoding="utf-8"))
-          splash_config = capacitor.get("plugins", {}).get("SplashScreen", {})
-          if splash_config.get("backgroundColor") != "#FFFFFF" or splash_config.get("launchAutoHide") is not True or splash_config.get("launchShowDuration") != 0 or splash_config.get("launchFadeOutDuration") != 0 or splash_config.get("androidScaleType") != "CENTER_INSIDE":
-              raise SystemExit("The duplicate Capacitor splash overlay must be disabled; Android must show a single white NewsTally wordmark splash.")
-          launch_styles = (Path("android/app/src/main/res/values/styles.xml")).read_text(encoding="utf-8")
-          if '@drawable/nt_splash_wordmark' not in launch_styles or '@drawable/nt_native_splash' not in launch_styles:
-              raise SystemExit("Android system and pre-12 splash themes must use the same cropped NewsTally wordmark.")
-          for path in (res/"drawable/nt_widget_search_preview.png", res/"drawable/nt_widget_latest_preview.png", res/"drawable/nt_widget_logo.png", res/"drawable/nt_widget_logo_latest.png", res/"drawable/nt_widget_live_dot.xml", res/"drawable/nt_widget_more_bg.xml", res/"xml/nt_widget_search_info.xml", res/"xml/nt_widget_latest_info.xml"):
-              if not path.is_file():
-                  raise SystemExit(f"Required native widget resource is missing: {path}")
-          for path in (res/"xml/nt_widget_search_info.xml", res/"xml/nt_widget_latest_info.xml"):
-              ET.parse(path)
-          android_ns = "{http://schemas.android.com/apk/res/android}"
-          search_layout = ET.parse(res/"layout/nt_widget_search.xml").getroot()
-          search_logo = next((node for node in search_layout.iter() if node.attrib.get(android_ns+"id", "").endswith("/nt_search_logo")), None)
-          if search_logo is None or search_logo.attrib.get(android_ns+"src") != "@drawable/nt_widget_logo":
-              raise SystemExit("Search widget must use the horizontal NewsTally wordmark resource.")
-          search_logo_width = search_logo.attrib.get(android_ns+"layout_width", "")
-          if search_logo_width != "104dp":
-              raise SystemExit(f"Search widget must show the full wordmark (104dp wide), got {search_logo_width}")
-          search_texts = [node.attrib.get(android_ns+"text") for node in search_layout.iter()]
-          if "Search NewsTally..." not in search_texts:
-              raise SystemExit("Search widget placeholder is missing.")
-          search_bg = (res/"drawable/nt_widget_search_bg.xml").read_text(encoding="utf-8")
-          if "#FFFFFF" not in search_bg:
-              raise SystemExit("Search widget must use the white NewsTally wordmark search bar.")
-          latest_layout = ET.parse(res/"layout/nt_widget_latest.xml").getroot()
-          latest_texts = [node.attrib.get(android_ns+"text") for node in latest_layout.iter()]
-          latest_logo = next((node for node in latest_layout.iter() if node.attrib.get(android_ns+"id", "").endswith("/nt_latest_logo")), None)
-          if "Latest News" not in latest_texts or latest_logo is None or latest_logo.attrib.get(android_ns+"src") != "@drawable/nt_widget_logo_latest":
-              raise SystemExit("Latest News widget must use the horizontal NewsTally wordmark and its Latest News heading.")
-          if latest_logo.attrib.get(android_ns+"layout_width", "") != "88dp":
-              raise SystemExit("Latest News widget must show the full horizontal wordmark before its heading.")
-          if not (res/"drawable/nt_widget_live_dot.xml").is_file():
-              raise SystemExit("Latest News widget red live dot is missing.")
-          if not any(node.attrib.get("{http://schemas.android.com/apk/res/android}id", "").endswith("/nt_latest_more") for node in latest_layout.iter()):
-              raise SystemExit("Latest News widget View More News footer is missing.")
-          if not any(node.attrib.get("{http://schemas.android.com/apk/res/android}text") == "View More News  →" for node in latest_layout.iter()):
-              raise SystemExit("Latest News widget footer label is incorrect.")
-          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
-          manifest_tree = ET.parse(manifest_path)
-          manifest_root = manifest_tree.getroot()
-          ns = {"android": "http://schemas.android.com/apk/res/android"}
-          android_name = "{http://schemas.android.com/apk/res/android}name"
-          android_icon = "{http://schemas.android.com/apk/res/android}icon"
-          android_round_icon = "{http://schemas.android.com/apk/res/android}roundIcon"
-          application = manifest_root.find("application")
-          if application is None:
-              raise SystemExit("Android application node is missing.")
-          if application.get(android_icon) != "@mipmap/ic_launcher" or application.get(android_round_icon) != "@mipmap/ic_launcher_round":
-              raise SystemExit("Android application is not bound to the NewsTally launcher icon.")
-          main_activity = next((node for node in application.findall("activity") if node.get(android_name, "").endswith("MainActivity")), None)
-          if main_activity is None:
-              raise SystemExit("Android MainActivity is missing.")
-          if main_activity.get(android_icon) != "@mipmap/ic_launcher" or main_activity.get(android_round_icon) != "@mipmap/ic_launcher_round":
-              raise SystemExit("Android launcher Activity is not bound to the NewsTally icon.")
-          receivers = {node.get(android_name, "") for node in application.findall("receiver")}
-          expected_receivers = {".widgets.NewsTallySearchWidgetProvider", ".widgets.NewsTallyLatestWidgetProvider"}
-          if not expected_receivers.issubset(receivers):
-              raise SystemExit(f"Android widget receivers are missing: {expected_receivers - receivers}")
-          collection_service = next((node for node in application.findall("service") if node.get(android_name) == ".widgets.NewsTallyRemoteViewsService"), None)
-          if collection_service is None:
-              raise SystemExit("Android Latest News RemoteViewsService is missing.")
-          if collection_service.get("{http://schemas.android.com/apk/res/android}permission") != "android.permission.BIND_REMOTEVIEWS":
-              raise SystemExit("Latest News collection service must use BIND_REMOTEVIEWS.")
-          for receiver in application.findall("receiver"):
-              receiver_name = receiver.get(android_name, "")
-              if receiver_name in expected_receivers:
-                  actions = {node.get(android_name, "") for node in receiver.iter("action")}
-                  if "android.intent.action.MY_PACKAGE_REPLACED" not in actions:
-                      raise SystemExit(f"{receiver_name} does not refresh existing widgets after app updates.")
-          for receiver in application.findall("receiver"):
-              for metadata in receiver.findall("meta-data"):
-                  if metadata.get(android_name) == "android.appwidget.provider":
-                      resource_name = metadata.get("{http://schemas.android.com/apk/res/android}resource", "").replace("@xml/", "")
-                      if not resource_name:
-                          raise SystemExit("Widget provider metadata has no XML resource.")
-                      ET.parse(res / "xml" / (resource_name + ".xml"))
-          allowed = {"LinearLayout", "FrameLayout", "RelativeLayout", "GridLayout", "ListView", "TextView", "ImageView", "Button", "ImageButton", "ProgressBar", "Chronometer", "AnalogClock", "ViewStub", "CheckBox", "Switch", "RadioButton"}
-          for path in (res / "layout").glob("nt_widget_*.xml"):
-              layout = ET.parse(path).getroot()
-              unsupported = sorted({node.tag for node in layout.iter()} - allowed)
-              if unsupported:
-                  raise SystemExit(f"{path.name} contains unsupported RemoteViews classes: {unsupported}")
-          print("Verified NewsTally application/activity icon bindings, widget receivers, provider XML and RemoteViews-safe layouts.")
-          PY
-
-      - name: Calculate next Android version
-        working-directory: ${{ runner.temp }}/newstally-source
-        run: |
-          set -euo pipefail
-          node - <<'NODE'
-          const fs = require('fs')
-          let previous = 18
-          try {
-            const metadata = JSON.parse(fs.readFileSync('public/apk/latest.json', 'utf8'))
-            if (Number.isSafeInteger(metadata.versionCode) && metadata.versionCode > 0) previous = metadata.versionCode
-          } catch {}
-          const code = previous + 1
-          fs.appendFileSync(process.env.GITHUB_ENV, 'APP_VERSION_CODE=' + code + '\n')
-          fs.appendFileSync(process.env.GITHUB_ENV, 'APP_VERSION_NAME=1.0.' + code + '\n')
-          console.log('Building NewsTally version 1.0.' + code + ' (versionCode ' + code + ')')
-          NODE
-
-      - name: Build signed release APK
-        working-directory: ${{ runner.temp }}/newstally-source
-        run: |
-          set -euo pipefail
+          APP_VERSION_CODE="$(node -e "const m=require(process.env.RUNNER_TEMP + '/previous-newstally-release.json'); process.stdout.write(String(m.versionCode + 1))")"
+          APP_VERSION_NAME="2.0.0"
+          export APP_VERSION_CODE APP_VERSION_NAME
           python3 - <<'PY'
-          import os, re
-          path = "android/app/build.gradle"
-          with open(path, encoding="utf-8") as file:
-              source = file.read()
-          source, code_count = re.subn(r'versionCode\s+\d+', f'versionCode {os.environ["APP_VERSION_CODE"]}', source, count=1)
-          source, name_count = re.subn(r'versionName\s+"[^"]+"', f'versionName "{os.environ["APP_VERSION_NAME"]}"', source, count=1)
+          import os
+          import re
+          from pathlib import Path
+          path = Path("app/build.gradle.kts")
+          source = path.read_text(encoding="utf-8")
+          source, code_count = re.subn(r'versionCode\s*=\s*\d+', f'versionCode = {os.environ["APP_VERSION_CODE"]}', source, count=1)
+          source, name_count = re.subn(r'versionName\s*=\s*"[^"]+"', f'versionName = "{os.environ["APP_VERSION_NAME"]}"', source, count=1)
           if code_count != 1 or name_count != 1:
-              raise SystemExit("Could not set Android versionCode/versionName.")
-          signing = """
+              raise SystemExit("Could not set the native Kotlin app versionCode/versionName.")
+          signing = '''
               signingConfigs {
-                  release {
-                      storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
-                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
-                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  create("release") {
+                      storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
                   }
               }
-          """
+          '''
           if "signingConfigs {" not in source:
               source = source.replace("android {", "android {\n" + signing, 1)
+          release_pattern = r'(release\s*\{\s*)'
           source, release_count = re.subn(
-              r'(buildTypes\s*\{\s*release\s*\{)',
-              r'\1\n            signingConfig signingConfigs.release',
+              release_pattern,
+              r'\1signingConfig = signingConfigs.getByName("release")\n            ',
               source,
-              count=1
+              count=1,
           )
           if release_count != 1:
-              raise SystemExit("Could not attach persistent release signing config.")
-          with open(path, "w", encoding="utf-8") as file:
-              file.write(source)
+              raise SystemExit("Could not attach the persistent release signing config.")
+          path.write_text(source, encoding="utf-8")
+          print(f"Building native NewsTally {os.environ['APP_VERSION_NAME']} (versionCode {os.environ['APP_VERSION_CODE']}).")
           PY
-          cd android
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          echo "APP_VERSION_CODE=$APP_VERSION_CODE" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NAME=$APP_VERSION_NAME" >> "$GITHUB_ENV"
 
-      - name: Verify APK and prepare update metadata
-        working-directory: ${{ runner.temp }}/newstally-source
+      - name: Compile Kotlin sources and run unit tests
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
           set -euo pipefail
-          SOURCE_COMMIT="$SOURCE_SHA"
-          mkdir -p public/downloads public/apk
-          cp android/app/build/outputs/apk/release/app-release.apk public/downloads/NewsTally.apk
-          APK_SIZE="$(stat -c%s public/downloads/NewsTally.apk)"
-          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
-          BADGING="$("$AAPT" dump badging public/downloads/NewsTally.apk)"
-          printf '%s\n' "$BADGING" | grep -q "package: name='in.newstally.app'" || { echo "APK package name is not NewsTally."; exit 1; }
-          printf '%s\n' "$BADGING" | grep -q "application-icon-" || { echo "Compiled APK has no launcher icon resource."; exit 1; }
-          APK_MANIFEST="$("$AAPT" dump xmltree public/downloads/NewsTally.apk AndroidManifest.xml)"
-          printf '%s\n' "$APK_MANIFEST" | grep -q "NewsTallySearchWidgetProvider" || { echo "Search widget receiver is missing from compiled APK."; exit 1; }
-          printf '%s\n' "$APK_MANIFEST" | grep -q "NewsTallyLatestWidgetProvider" || { echo "Latest News widget receiver is missing from compiled APK."; exit 1; }
-          printf '%s\n' "$APK_MANIFEST" | grep -q "NewsTallyRemoteViewsService" || { echo "Latest News scrolling collection service is missing from compiled APK."; exit 1; }
-          printf '%s\n' "$APK_MANIFEST" | grep -q "MY_PACKAGE_REPLACED" || { echo "Widget rebind broadcast is missing from compiled APK."; exit 1; }
-          echo "Verified compiled APK package, icon, widget receivers, collection service and post-update widget rebind."
-          APK_SHA="$(sha256sum public/downloads/NewsTally.apk | cut -d' ' -f1)"
-          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          CERT_INFO="$("$APKSIGNER" verify --print-certs public/downloads/NewsTally.apk 2>&1)"
-          SIGNING_CERT_SHA256="$(printf '%s\n' "$CERT_INFO" | awk -F': ' '/certificate SHA-256 digest/{print $2; exit}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
-          SIGNING_CERT_SHA1="$(printf '%s\n' "$CERT_INFO" | awk -F': ' '/certificate SHA-1 digest/{print $2; exit}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
-          if [ -z "$SIGNING_CERT_SHA256" ] || [ -z "$SIGNING_CERT_SHA1" ]; then
-            echo "Could not read APK signing certificate."
+          gradle --no-daemon --stacktrace :app:testDebugUnitTest
+
+      - name: Build signed native Android release APK
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace :app:assembleRelease
+
+      - name: Verify APK package, version, signature and update compatibility
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APK_SIZE="$(stat -c%s "$APK")"
+          if [ "$APK_SIZE" -gt $((120 * 1024 * 1024)) ]; then
+            echo "::error::APK exceeds the 120 MiB safety limit."
             exit 1
           fi
-          UPGRADE_REQUIRES_REINSTALL=false
-          if [ -s public/apk/latest.json ]; then
-            OLD_CERT_SHA256="$(node -e "try { const m=require('./public/apk/latest.json'); process.stdout.write((m.signingCertificateSha256||'').toLowerCase()) } catch {}")"
-            if [ -n "$OLD_CERT_SHA256" ] && [ "$OLD_CERT_SHA256" != "$SIGNING_CERT_SHA256" ]; then
-              echo "Signing certificate mismatch; refusing incompatible update."
-              exit 1
-            elif [ -z "$OLD_CERT_SHA256" ]; then
-              UPGRADE_REQUIRES_REINSTALL=true
-              echo "First persistent-signing release: existing 1.0.18 installs need one reinstall."
-            fi
-          else
-            UPGRADE_REQUIRES_REINSTALL=true
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          printf '%s\n' "$BADGING" | grep -q "package: name='in.newstally.app' versionCode='$APP_VERSION_CODE' versionName='$APP_VERSION_NAME'" || {
+            echo "::error::APK package or version metadata does not match the release."
+            printf '%s\n' "$BADGING" | head -n 3
+            exit 1
+          }
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          CERT_INFO="$("$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1)"
+          SIGNING_CERT_SHA256="$(printf '%s\n' "$CERT_INFO" | awk -F': ' '/certificate SHA-256 digest/{print $2; exit}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          SIGNING_CERT_SHA1="$(printf '%s\n' "$CERT_INFO" | awk -F': ' '/certificate SHA-1 digest/{print $2; exit}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_CERT_SHA256="$(node -p "require(process.env.RUNNER_TEMP + '/previous-newstally-release.json').signingCertificateSha256")"
+          if [ "$SIGNING_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::Native APK signing certificate changed; refusing to break existing app updates."
+            echo "Expected persistent certificate: $EXPECTED_CERT_SHA256"
+            echo "Built certificate: $SIGNING_CERT_SHA256"
+            exit 1
           fi
-          BUILT_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-          export APK_SIZE APK_SHA BUILT_AT SIGNING_CERT_SHA256 SIGNING_CERT_SHA1 UPGRADE_REQUIRES_REINSTALL
-          node - <<'NODE'
+          APK_SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
+          echo "APK_SIZE=$APK_SIZE" >> "$GITHUB_ENV"
+          echo "APK_SHA=$APK_SHA" >> "$GITHUB_ENV"
+          echo "SIGNING_CERT_SHA256=$SIGNING_CERT_SHA256" >> "$GITHUB_ENV"
+          echo "SIGNING_CERT_SHA1=$SIGNING_CERT_SHA1" >> "$GITHUB_ENV"
+          echo "Verified signed NewsTally APK: $APK_SIZE bytes; SHA-256 $APK_SHA; persistent signing identity preserved."
+
+      - name: Publish signed APK as the latest GitHub Release asset
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          RELEASE_TAG="newstally-android-v${APP_VERSION_NAME}"
+          RELEASE_TITLE="NewsTally Android ${APP_VERSION_NAME}"
+          APK="app/build/outputs/apk/release/app-release.apk"
+          RELEASE_NOTES="Official Kotlin-native NewsTally Android release.
+
+          Version: ${APP_VERSION_NAME}
+          Version code: ${APP_VERSION_CODE}
+          Package: in.newstally.app
+          File size: ${APK_SIZE} bytes
+          SHA-256: ${APK_SHA}
+          Signing certificate SHA-256: ${SIGNING_CERT_SHA256}
+
+          Download from https://newstally.in/apk"
+          if gh release view "$RELEASE_TAG" --repo newstally/newstally-android-builder >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$APK" --repo newstally/newstally-android-builder --clobber
+            gh release edit "$RELEASE_TAG" --repo newstally/newstally-android-builder --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES" --latest
+          else
+            gh release create "$RELEASE_TAG" "$APK" --repo newstally/newstally-android-builder --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES" --latest
+          fi
+          echo "Published signed Kotlin-native release asset: $RELEASE_TAG"
+
+      - name: Publish native APK metadata to private NewsTally main
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          PUBLISH_DIR="$RUNNER_TEMP/newstally-metadata-publish"
+          mkdir -p "$PUBLISH_DIR"
+          git -C "$PUBLISH_DIR" init
+          git -C "$PUBLISH_DIR" remote add origin "https://github.com/newstally/newstallyv1.git"
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$PUBLISH_DIR" fetch --depth 1 origin refs/heads/main
+          git -C "$PUBLISH_DIR" checkout -B publish-main FETCH_HEAD
+          mkdir -p "$PUBLISH_DIR/public/apk"
+          node - "$PUBLISH_DIR/public/apk/latest.json" <<'NODE'
           const fs = require('fs')
+          const path = process.argv[2]
           const metadata = {
             appName: 'NewsTally',
             packageName: 'in.newstally.app',
@@ -438,8 +270,8 @@ jobs:
             versionCode: Number(process.env.APP_VERSION_CODE),
             minAndroid: '7.0 (API 24)',
             targetAndroid: '16 (API 36)',
-            builtAt: process.env.BUILT_AT,
-            sourceCommit: process.env.SOURCE_COMMIT,
+            builtAt: new Date().toISOString(),
+            sourceCommit: process.env.SOURCE_SHA,
             fileName: 'NewsTally.apk',
             fileSizeBytes: Number(process.env.APK_SIZE),
             sha256: process.env.APK_SHA,
@@ -448,61 +280,18 @@ jobs:
             signingCertificateSha256: process.env.SIGNING_CERT_SHA256,
             signingCertificateSha1: process.env.SIGNING_CERT_SHA1,
             selfUpdateAvailable: true,
-            upgradeRequiresReinstall: process.env.UPGRADE_REQUIRES_REINSTALL === 'true',
-            distribution: 'direct-download-beta'
+            upgradeRequiresReinstall: false,
+            distribution: 'direct-download-native'
           }
-          fs.writeFileSync('public/apk/latest.json', JSON.stringify(metadata, null, 2) + '\n')
+          fs.writeFileSync(path, JSON.stringify(metadata, null, 2) + '\n')
           NODE
-          echo "Verified APK size: $APK_SIZE bytes; SHA-256: $APK_SHA"
-          echo "Signing certificate SHA-256: $SIGNING_CERT_SHA256"
-
-      - name: Publish signed APK as a GitHub Release asset
-        working-directory: ${{ runner.temp }}/newstally-source
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          RELEASE_TAG="newstally-android-v${APP_VERSION_NAME}"
-          RELEASE_TITLE="NewsTally Android ${APP_VERSION_NAME}"
-          APK_SIZE="$(node -p "require('./public/apk/latest.json').fileSizeBytes")"
-          APK_SHA="$(node -p "require('./public/apk/latest.json').sha256")"
-          RELEASE_NOTES="Official signed NewsTally Android APK.
-
-          Version: ${APP_VERSION_NAME}
-          Version code: ${APP_VERSION_CODE}
-          Package: in.newstally.app
-          File size: ${APK_SIZE} bytes
-          SHA-256: ${APK_SHA}
-
-          Download from https://newstally.in/apk"
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" public/downloads/NewsTally.apk --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES" --latest
-          else
-            gh release create "$RELEASE_TAG" public/downloads/NewsTally.apk --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES" --latest
+          if [ -f "$PUBLISH_DIR/public/downloads/NewsTally.apk" ]; then
+            rm -f "$PUBLISH_DIR/public/downloads/NewsTally.apk"
+            git -C "$PUBLISH_DIR" rm --cached -f public/downloads/NewsTally.apk >/dev/null 2>&1 || true
           fi
-          echo "Published the signed APK as GitHub Release asset $RELEASE_TAG."
-
-      - name: Publish APK metadata and branded assets to private NewsTally repository
-        working-directory: ${{ runner.temp }}/newstally-source
-        env:
-          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
-          REMOTE_SHA="$(git -c http.extraheader="AUTHORIZATION: basic $AUTH" ls-remote origin "refs/heads/main" | cut -f1)"
-          if [ "$REMOTE_SHA" != "$SOURCE_SHA" ]; then
-            echo "Private main branch advanced during the build; refusing to publish stale APK metadata."
-            exit 1
-          fi
-          # Keep the large APK out of Netlify's static deploy. It is hosted by the
-          # GitHub Release asset above and reached through the stable Netlify redirect.
-          if git ls-files --error-unmatch public/downloads/NewsTally.apk >/dev/null 2>&1; then
-            git rm -f public/downloads/NewsTally.apk
-          fi
-          git add package.json package-lock.json public/apk/latest.json public/app-assets/newstally-app-icon.webp public/app-assets/newstally-logo.png public/app-assets/newstally-logo-192.png public/app-assets/newstally-logo-512.png public/app-assets/newstally-launcher-icon.png public/app-assets/newstally-wordmark.png
-          git commit -m "chore(android): publish NewsTally release metadata"
-          git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:refs/heads/main
-          echo "Published release metadata; APK is served by the GitHub Release asset."
+          git -C "$PUBLISH_DIR" config user.name "github-actions[bot]"
+          git -C "$PUBLISH_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$PUBLISH_DIR" add public/apk/latest.json
+          git -C "$PUBLISH_DIR" commit -m "chore(android): publish Kotlin-native NewsTally 2.0.0 release metadata"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$PUBLISH_DIR" push origin HEAD:refs/heads/main
+          echo "Updated private main release metadata. The large APK remains hosted on GitHub Releases."
