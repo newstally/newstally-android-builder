@@ -167,6 +167,7 @@ class VaultStore(context: Context) {
                         .put("username", item.username)
                         .put("secret", item.secret)
                         .put("website", item.website)
+                        .put("appSigningCertSha256", item.appSigningCertSha256)
                         .put("notes", item.notes)
                         .put("updatedAt", item.updatedAt)
                 )
@@ -191,6 +192,7 @@ class VaultStore(context: Context) {
                             username = item.optString("username", ""),
                             secret = item.getString("secret"),
                             website = item.optString("website", ""),
+                            appSigningCertSha256 = item.optString("appSigningCertSha256", ""),
                             notes = item.optString("notes", ""),
                             updatedAt = item.optLong("updatedAt", 0L)
                         )
