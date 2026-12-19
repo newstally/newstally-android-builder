@@ -20,7 +20,7 @@ import java.util.Locale
 
 /** Offers saved login entries only while the in-memory vault session is unlocked. */
 class AutheNTAutofillService : AutofillService() {
-    private data class LoginFields(var usernameId: AutofillId? = null, var passwordId: AutofillId? = null)
+    private data class LoginFields(var usernameId: AutofillId? = null, var passwordId: AutofillId? = null, var webDomain: String? = null)
 
     override fun onFillRequest(request: FillRequest, cancellationSignal: android.os.CancellationSignal, callback: FillCallback) {
         if (!VaultSession.isUnlocked()) {
@@ -41,7 +41,7 @@ class AutheNTAutofillService : AutofillService() {
             return
         }
 
-        val host = structure.webDomain?.lowercase(Locale.ROOT)?.trimEnd('.')
+        val host = fields.webDomain?.lowercase(Locale.ROOT)?.trimEnd('.')
         val packageName = structure.activityComponent?.packageName
         val candidates = runCatching { VaultStore(this).load() }.getOrDefault(emptyList())
             .filter { item ->
@@ -74,6 +74,7 @@ class AutheNTAutofillService : AutofillService() {
     }
 
     private fun collectFields(node: AssistStructure.ViewNode, fields: LoginFields) {
+        if (fields.webDomain.isNullOrBlank()) fields.webDomain = node.webDomain
         val hints = node.autofillHints?.toSet().orEmpty()
         val id = node.autofillId
         if (id != null) {
