@@ -108,15 +108,17 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
-          npm install --no-save --package-lock=false --no-audit --no-fund --prefer-offline @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8
+          npm install --no-save --package-lock=false --no-audit --no-fund --prefer-offline @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8 @capacitor/splash-screen@8
 
       - name: Download official NewsTally logo and prepare icon tooling
         working-directory: ${{ runner.temp }}/newstally-source
         run: |
           set -euo pipefail
           mkdir -p public/app-assets
-          curl --fail --location --retry 3 --retry-all-errors --connect-timeout 15 --max-time 90 "https://i.postimg.cc/dLTgRxbL/cropped-circle-image.png" --output public/app-assets/newstally-logo.png
-          test -s public/app-assets/newstally-logo.png
+          if [ ! -s public/app-assets/newstally-logo.png ]; then
+            echo "The official circular NewsTally logo is missing from the private source repository."
+            exit 1
+          fi
           python3 -m venv "$RUNNER_TEMP/nt-icon-tools"
           "$RUNNER_TEMP/nt-icon-tools/bin/pip" install --disable-pip-version-check Pillow
           "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-logo.png --web-assets public/app-assets
@@ -137,8 +139,27 @@ jobs:
           npx cap add android
           npx cap sync android
           "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-logo.png --android-res android/app/src/main/res
+          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-logo.png --android-res android/app/src/main/res
           python3 scripts/patch-android-permissions.py android/app/src/main/AndroidManifest.xml
           python3 scripts/inject-android-native-plugins.py android
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          import xml.etree.ElementTree as ET
+          res = Path("android/app/src/main/res")
+          for folder, size in (("mipmap-mdpi",48),("mipmap-hdpi",72),("mipmap-xhdpi",96),("mipmap-xxhdpi",144),("mipmap-xxxhdpi",192)):
+              image = Image.open(res / folder / "ic_launcher.png")
+              if image.size != (size,size):
+                  raise SystemExit(f"Launcher icon has incorrect dimensions in {folder}: {image.size}")
+          for path in (res/"mipmap-anydpi-v26/ic_launcher.xml", res/"mipmap-anydpi-v26/ic_launcher_round.xml", res/"drawable/splash.xml"):
+              ET.parse(path)
+          if not (res/"drawable-nodpi/nt_splash_logo.png").is_file():
+              raise SystemExit("Branded native splash artwork is missing.")
+          manifest = Path("android/app/src/main/AndroidManifest.xml").read_text()
+          if 'android:icon="@mipmap/ic_launcher"' not in manifest or 'android:roundIcon="@mipmap/ic_launcher_round"' not in manifest:
+              raise SystemExit("Android manifest is not using the official NewsTally launcher icon.")
+          print("Verified all NewsTally circular launcher icons, adaptive icon XML, manifest references and native splash artwork.")
+          PY
 
       - name: Calculate next Android version
         working-directory: ${{ runner.temp }}/newstally-source
