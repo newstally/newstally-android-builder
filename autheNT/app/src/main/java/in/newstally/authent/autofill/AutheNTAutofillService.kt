@@ -42,6 +42,10 @@ class AutheNTAutofillService : AutofillService() {
         cancellationSignal: android.os.CancellationSignal,
         callback: FillCallback
     ) {
+        if (!VaultSession.isUnlocked()) {
+            callback.onSuccess(null)
+            return
+        }
         val structure = request.fillContexts.lastOrNull()?.structure
         if (structure == null) {
             callback.onSuccess(null)
@@ -64,13 +68,7 @@ class AutheNTAutofillService : AutofillService() {
             arrayOf(passwordId)
         )
         fields.usernameId?.let { saveInfo.setOptionalIds(arrayOf(it)) }
-        saveInfo.setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE)
         response.setSaveInfo(saveInfo.build())
-
-        if (!VaultSession.isUnlocked()) {
-            callback.onSuccess(response.build())
-            return
-        }
 
         val packageName = structure.activityComponent?.packageName.orEmpty()
         val webDomain = fields.webDomain
@@ -132,6 +130,9 @@ class AutheNTAutofillService : AutofillService() {
 
             val packageName = structure.activityComponent?.packageName.orEmpty()
             val isWebsite = fields.webDomain.isNotBlank()
+            if (!isWebsite && packageName in BROWSER_PACKAGES) {
+                error("The browser did not provide a verified website domain.")
+            }
             val target = if (isWebsite) normalizeDomain(fields.webDomain) else packageName
             if (target.isBlank()) error("Could not identify the sign-in app or website.")
 
@@ -205,4 +206,22 @@ class AutheNTAutofillService : AutofillService() {
             .substringBefore('/')
             .substringBefore(':')
             .removePrefix("www.")
+
+    companion object {
+        private val BROWSER_PACKAGES = setOf(
+            "com.android.chrome",
+            "com.chrome.beta",
+            "com.chrome.dev",
+            "com.chrome.canary",
+            "com.sec.android.app.sbrowser",
+            "org.mozilla.firefox",
+            "org.mozilla.firefox_beta",
+            "com.microsoft.emmx",
+            "com.brave.browser",
+            "com.opera.browser",
+            "com.duckduckgo.mobile.android",
+            "com.vivaldi.browser",
+            "com.kiwibrowser.browser"
+        )
+    }
 }
