@@ -111,37 +111,56 @@ jobs:
           npm install --save-exact --no-audit --no-fund @capacitor/core@8 @capacitor/app@8
           npm install --no-save --package-lock=false --no-audit --no-fund --prefer-offline @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8 @capacitor/splash-screen@8
 
-      - name: Use the committed NewsTally wordmark and prepare icon tooling
+      - name: Restore the high-quality approved NewsTally app icon
         working-directory: ${{ runner.temp }}/newstally-source
         run: |
           set -euo pipefail
           WORDMARK="public/app-assets/newstally-wordmark.png"
+          ICON_MASTER="public/app-assets/newstally-app-icon.webp"
           if [ ! -s "$WORDMARK" ]; then
-            echo "The approved clean NewsTally wordmark is missing from private main."
+            echo "The NewsTally wordmark source is missing from private main."
             exit 1
           fi
+          mkdir -p public/app-assets
+          if [ ! -s "$ICON_MASTER" ]; then
+            cat .github/brand/newstally-app-icon.b64.part* | tr -d '\n' | base64 --decode > "$ICON_MASTER"
+          fi
+          test -s "$ICON_MASTER"
           grep -q "def load_wordmark" scripts/generate-android-icons.py
           grep -q "def load_app_icon" scripts/generate-android-icons.py
-          grep -q "def make_icon" scripts/generate-android-icons.py
-          grep -q 'android:gravity="center"' scripts/generate-android-icons.py
+          grep -q "def make_widget_logos" scripts/generate-android-icons.py
+          grep -q "def compose_launcher_icon" scripts/generate-android-icons.py
           grep -q "CENTER_INSIDE" capacitor.config.json
-          grep -q "WHITE = (255, 255, 255)" scripts/generate-android-icons.py
           grep -q "AppTheme.NoActionBarLaunch" scripts/inject-android-native-plugins.py
           python3 -m venv "$RUNNER_TEMP/nt-icon-tools"
           "$RUNNER_TEMP/nt-icon-tools/bin/pip" install --disable-pip-version-check Pillow
           "$RUNNER_TEMP/nt-icon-tools/bin/python" - <<'PY'
           from pathlib import Path
           from PIL import Image
-          path = Path("public/app-assets/newstally-wordmark.png")
-          with Image.open(path) as image:
-              width, height = image.size
-              if width < 400 or height < 80 or width / height < 2.2:
-                  raise SystemExit(f"Approved clean NewsTally wordmark has unexpected dimensions: {width}x{height}")
-          print("Using committed clean NewsTally wordmark: no external image download or generated replacement.")
+          wordmark = Image.open(Path("public/app-assets/newstally-wordmark.png"))
+          if wordmark.width < 400 or wordmark.height < 80 or wordmark.width / wordmark.height < 2.2:
+              raise SystemExit(f"NewsTally wordmark has unexpected dimensions: {wordmark.size}")
+          icon_path = Path("public/app-assets/newstally-app-icon.webp")
+          with Image.open(icon_path) as image:
+              if image.size != (512, 512) or image.mode not in ("RGBA", "LA"):
+                  raise SystemExit(f"Approved NewsTally app icon must be a 512px transparent master, got {image.mode} {image.size}")
+              if image.getchannel("A").getextrema()[0] != 0:
+                  raise SystemExit("Approved NewsTally app icon must retain transparent outer pixels.")
+          print("Verified the full-resolution transparent 512px NewsTally app icon master.")
           PY
-          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo "$WORDMARK" --web-assets public/app-assets
+          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo "$WORDMARK" --app-icon "$ICON_MASTER" --web-assets public/app-assets
           test -s public/app-assets/newstally-launcher-icon.png
-          echo "Generated the square NewsTally icon master from the approved black/navy wordmark."
+          echo "Generated launcher, splash and widget exports from the approved app icon, not the wordmark."
+
+      - name: Remove any legacy nested APK before web bundling
+        working-directory: ${{ runner.temp }}/newstally-source
+        run: |
+          set -euo pipefail
+          rm -f public/downloads/NewsTally.apk
+          if find public -type f -name '*.apk' -print -quit | grep -q .; then
+            echo "Unexpected APK found under public/: refusing to bundle an APK inside the Android app."
+            exit 1
+          fi
 
       - name: Build NewsTally web application
         working-directory: ${{ runner.temp }}/newstally-source
@@ -158,7 +177,7 @@ jobs:
           set -euo pipefail
           npx cap add android
           npx cap sync android
-          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-wordmark.png --app-icon public/app-assets/newstally-launcher-icon.png --android-res android/app/src/main/res
+          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-wordmark.png --app-icon public/app-assets/newstally-app-icon.webp --android-res android/app/src/main/res
           python3 scripts/patch-android-permissions.py android/app/src/main/AndroidManifest.xml
           python3 scripts/inject-android-native-plugins.py android
           python3 scripts/inject-android-widgets.py android
@@ -173,49 +192,64 @@ jobs:
               image = Image.open(res / folder / "ic_launcher.png")
               if image.size != (size,size):
                   raise SystemExit(f"Launcher icon has incorrect dimensions in {folder}: {image.size}")
+          source_logo = Image.open(Path("public/app-assets/newstally-app-icon.webp")).convert("RGBA")
+          if source_logo.size != (512,512):
+              raise SystemExit(f"Approved NewsTally icon source must be 512x512, got {source_logo.size}")
+          if source_logo.getchannel("A").getextrema()[0] != 0:
+              raise SystemExit("Approved NewsTally icon source must retain transparent outer pixels.")
           master = Image.open(Path("public/app-assets/newstally-launcher-icon.png")).convert("RGB")
           if master.size != (512,512):
-              raise SystemExit(f"Square NewsTally icon master must be 512x512, got {master.size}")
+              raise SystemExit(f"Square NewsTally icon export must be 512x512, got {master.size}")
+          expected_master = Image.new("RGBA", (512,512), (14,20,43,255))
+          expected_master.alpha_composite(source_logo)
+          if ImageChops.difference(master, expected_master.convert("RGB")).getbbox() is not None:
+              raise SystemExit("Launcher icon does not match the approved NewsTally artwork on the navy background.")
           for folder, size in (("mipmap-mdpi",48),("mipmap-hdpi",72),("mipmap-xhdpi",96),("mipmap-xxhdpi",144),("mipmap-xxxhdpi",192)):
               expected = master.resize((size,size), Image.Resampling.LANCZOS)
               actual = Image.open(res / folder / "ic_launcher.png").convert("RGB")
-              if ImageChops.difference(actual, expected).getbbox() is not None:
+              if actual.size != (size,size) or ImageChops.difference(actual, expected).getbbox() is not None:
                   raise SystemExit(f"{folder}/ic_launcher.png does not match the approved square logo artwork")
-          splash = Image.open(res / "drawable-nodpi/nt_splash_logo.png").convert("RGB")
+          splash = Image.open(res / "drawable-nodpi/nt_splash_logo.png").convert("RGBA")
           if splash.size != (1536,1536):
-              raise SystemExit(f"Native splash must use full-square 1536px NewsTally artwork, got {splash.size}")
-          expected_splash = master.resize((1536,1536), Image.Resampling.LANCZOS)
+              raise SystemExit(f"Native splash must use 1536px NewsTally artwork, got {splash.size}")
+          expected_splash = source_logo.resize((1536,1536), Image.Resampling.LANCZOS)
           if ImageChops.difference(splash, expected_splash).getbbox() is not None:
-              raise SystemExit("Native splash artwork differs from the approved launcher logo.")
+              raise SystemExit("Native splash artwork differs from the approved full-resolution NewsTally app icon.")
           for path in (res/"mipmap-anydpi-v26/ic_launcher.xml", res/"mipmap-anydpi-v26/ic_launcher_round.xml", res/"drawable/nt_native_splash.xml"):
               ET.parse(path)
           splash_xml = (res/"drawable/nt_native_splash.xml").read_text(encoding="utf-8")
           if 'android:gravity="center"' not in splash_xml:
-              raise SystemExit("Splash bitmap must be centered on the native white screen.")
+              raise SystemExit("NewsTally app icon must be centered on the native logo-only splash.")
+          native_colors = (res/"values/nt_native_colors.xml").read_text(encoding="utf-8")
+          if "#0E142B" not in native_colors:
+              raise SystemExit("Native splash must use the NewsTally navy background.")
           capacitor = json.loads(Path("capacitor.config.json").read_text(encoding="utf-8"))
           splash_config = capacitor.get("plugins", {}).get("SplashScreen", {})
-          if splash_config.get("backgroundColor") != "#FFFFFF" or splash_config.get("launchAutoHide") is not True or splash_config.get("launchShowDuration", 0) < 1600 or splash_config.get("androidScaleType") != "CENTER_INSIDE":
-              raise SystemExit("Native splash must use the white brand background, fit the full logo and stay visible until the home shell appears.")
+          if splash_config.get("backgroundColor") != "#0E142B" or splash_config.get("launchAutoHide") is not True or not 850 <= splash_config.get("launchShowDuration", 0) <= 1200 or splash_config.get("androidScaleType") != "CENTER_INSIDE":
+              raise SystemExit("Native splash must show only the centered NewsTally logo on navy, then auto-open home.")
           if not (res/"drawable-nodpi/nt_splash_logo.png").is_file():
               raise SystemExit("Branded native splash artwork is missing.")
-          for path in (res/"drawable/nt_widget_search_preview.png", res/"drawable/nt_widget_latest_preview.png", res/"drawable/nt_widget_logo.png", res/"drawable/nt_widget_live_dot.xml", res/"drawable/nt_widget_more_bg.xml", res/"xml/nt_widget_search_info.xml", res/"xml/nt_widget_latest_info.xml"):
+          for path in (res/"drawable/nt_widget_search_preview.png", res/"drawable/nt_widget_latest_preview.png", res/"drawable/nt_widget_logo.png", res/"drawable/nt_widget_logo_latest.png", res/"drawable/nt_widget_live_dot.xml", res/"drawable/nt_widget_more_bg.xml", res/"xml/nt_widget_search_info.xml", res/"xml/nt_widget_latest_info.xml"):
               if not path.is_file():
                   raise SystemExit(f"Required native widget resource is missing: {path}")
           for path in (res/"xml/nt_widget_search_info.xml", res/"xml/nt_widget_latest_info.xml"):
               ET.parse(path)
+          android_ns = "{http://schemas.android.com/apk/res/android}"
           search_layout = ET.parse(res/"layout/nt_widget_search.xml").getroot()
-          search_texts = [node.attrib.get("{http://schemas.android.com/apk/res/android}text") for node in search_layout.iter()]
-          if "N" not in search_texts or "T" not in search_texts:
-              raise SystemExit("Search widget must show the black N + blue T monogram.")
-          search_nodes = {node.attrib.get("{http://schemas.android.com/apk/res/android}text"): node for node in search_layout.iter()}
-          if search_nodes["N"].attrib.get("{http://schemas.android.com/apk/res/android}textColor") != "#111111":
-              raise SystemExit("Search widget N must use the official black brand colour.")
-          if search_nodes["T"].attrib.get("{http://schemas.android.com/apk/res/android}textColor") != "#0B347F":
-              raise SystemExit("Search widget T must use the official navy brand colour.")
+          search_logo = next((node for node in search_layout.iter() if node.attrib.get(android_ns+"id", "").endswith("/nt_search_logo")), None)
+          if search_logo is None or search_logo.attrib.get(android_ns+"src") != "@drawable/nt_widget_logo":
+              raise SystemExit("Search widget must use the full-resolution NewsTally logo resource.")
+          search_texts = [node.attrib.get(android_ns+"text") for node in search_layout.iter()]
+          if "Search NewsTally..." not in search_texts:
+              raise SystemExit("Search widget placeholder is missing.")
+          search_bg = (res/"drawable/nt_widget_search_bg.xml").read_text(encoding="utf-8")
+          if "#0E142B" not in search_bg:
+              raise SystemExit("Search widget must use the NewsTally navy search bar.")
           latest_layout = ET.parse(res/"layout/nt_widget_latest.xml").getroot()
-          latest_texts = [node.attrib.get("{http://schemas.android.com/apk/res/android}text") for node in latest_layout.iter()]
-          if not {"News", "Tally", "Latest News"}.issubset(set(latest_texts)):
-              raise SystemExit("Latest News widget must show the two-tone NewsTally wordmark and Latest News title.")
+          latest_texts = [node.attrib.get(android_ns+"text") for node in latest_layout.iter()]
+          latest_logo = next((node for node in latest_layout.iter() if node.attrib.get(android_ns+"id", "").endswith("/nt_latest_logo")), None)
+          if "Latest News" not in latest_texts or latest_logo is None or latest_logo.attrib.get(android_ns+"src") != "@drawable/nt_widget_logo_latest":
+              raise SystemExit("Latest News widget must use the approved logo and its Latest News heading.")
           if not any(node.attrib.get("{http://schemas.android.com/apk/res/android}id", "").endswith("/nt_latest_more") for node in latest_layout.iter()):
               raise SystemExit("Latest News widget View More News footer is missing.")
           if not any(node.attrib.get("{http://schemas.android.com/apk/res/android}text") == "View More News  →" for node in latest_layout.iter()):
@@ -440,7 +474,7 @@ jobs:
           if git ls-files --error-unmatch public/downloads/NewsTally.apk >/dev/null 2>&1; then
             git rm -f public/downloads/NewsTally.apk
           fi
-          git add package.json package-lock.json public/apk/latest.json public/app-assets/newstally-logo.png public/app-assets/newstally-logo-192.png public/app-assets/newstally-logo-512.png public/app-assets/newstally-launcher-icon.png public/app-assets/newstally-wordmark.png
+          git add package.json package-lock.json public/apk/latest.json public/app-assets/newstally-app-icon.webp public/app-assets/newstally-logo.png public/app-assets/newstally-logo-192.png public/app-assets/newstally-logo-512.png public/app-assets/newstally-launcher-icon.png public/app-assets/newstally-wordmark.png
           git commit -m "chore(android): publish NewsTally release metadata"
           git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:refs/heads/main
           echo "Published release metadata; APK is served by the GitHub Release asset."
