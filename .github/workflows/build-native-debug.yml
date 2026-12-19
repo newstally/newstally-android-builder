@@ -87,3 +87,5 @@ jobs:
           retention-days: 14
 
 # Source branch includes native lock, reader library, Glance widgets and a single system splash; compile with AGP legacy DSL compatibility.
+
+# Kotlin package names under the India country-code TLD are escaped for the reserved `in` keyword; the launch logo now uses one wide Compose splash.
