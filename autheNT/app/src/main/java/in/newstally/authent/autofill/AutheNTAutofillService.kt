@@ -134,7 +134,7 @@ class AutheNTAutofillService : AutofillService() {
             for (index in 0 until structure.windowNodeCount) {
                 collectFields(structure.getWindowNodeAt(index).rootViewNode, fields, readValues = true)
             }
-            val password = fields.password.trim()
+            val password = fields.password
             val username = fields.username.trim()
             if (password.isBlank() || (username.isBlank() && fields.webDomain.isBlank())) {
                 error("No complete username and password were provided by this form.")
