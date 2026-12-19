@@ -1,0 +1,262 @@
+name: Build NewsTally APK (free public runner)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private NewsTally branch or tag to build
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-android-builder
+  cancel-in-progress: false
+
+jobs:
+  build-android:
+    name: Build, sign and publish NewsTally APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Prepare Node.js 22 and Java 21
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Configure Android SDK 36
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Download private NewsTally source
+        env:
+          SOURCE_REPO_TOKEN: \${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: \${{ inputs.source_ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "\${SOURCE_REPO_TOKEN:-}" ]; then
+            echo "Missing SOURCE_REPO_TOKEN secret."
+            exit 1
+          fi
+          SOURCE_DIR="$RUNNER_TEMP/newstally-source"
+          mkdir -p "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" init
+          git -C "$SOURCE_DIR" remote add origin "https://github.com/newstally/newstallyv1.git"
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" fetch --depth 1 origin "$SOURCE_REF"
+          git -C "$SOURCE_DIR" checkout --detach FETCH_HEAD
+          SOURCE_SHA="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
+          echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
+          echo "Verified private source ref: $SOURCE_REF ($SOURCE_SHA)"
+
+      - name: Configure persistent Android release signing
+        working-directory: \${{ runner.temp }}/newstally-source
+        env:
+          ANDROID_KEYSTORE_BASE64: \${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: \${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: \${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: \${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for key in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "\${!key:-}" ]; then
+              echo "Missing required Actions secret: $key"
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="$RUNNER_TEMP/newstally-release.p12"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          keytool -list -storetype PKCS12 -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Install web and Capacitor dependencies
+        working-directory: \${{ runner.temp }}/newstally-source
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm install --no-save --package-lock=false --no-audit --no-fund --prefer-offline @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8
+
+      - name: Download official NewsTally logo and prepare icon tooling
+        working-directory: \${{ runner.temp }}/newstally-source
+        run: |
+          set -euo pipefail
+          mkdir -p public/app-assets
+          curl --fail --location --retry 3 --retry-all-errors --connect-timeout 15 --max-time 90 "https://i.postimg.cc/dLTgRxbL/cropped-circle-image.png" --output public/app-assets/newstally-logo.png
+          test -s public/app-assets/newstally-logo.png
+          python3 -m venv "$RUNNER_TEMP/nt-icon-tools"
+          "$RUNNER_TEMP/nt-icon-tools/bin/pip" install --disable-pip-version-check Pillow
+          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-logo.png --web-assets public/app-assets
+
+      - name: Build NewsTally web application
+        working-directory: \${{ runner.temp }}/newstally-source
+        env:
+          VITE_NEWS_API_URL: https://newstally-api.newstallyofficial.workers.dev
+          VITE_LIVE_NEWS_API_URL: https://newstally-live-news.newstallyofficial.workers.dev
+          VITE_EDUCATION_API_URL: https://newstally-education.newstallyofficial.workers.dev
+          VITE_IPL_API_URL: https://newstally-ipl-api.newstallyofficial.workers.dev
+        run: npm run build
+
+      - name: Generate Android wrapper and NewsTally native plugins
+        working-directory: \${{ runner.temp }}/newstally-source
+        run: |
+          set -euo pipefail
+          npx cap add android
+          npx cap sync android
+          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-logo.png --android-res android/app/src/main/res
+          python3 scripts/patch-android-permissions.py android/app/src/main/AndroidManifest.xml
+          python3 scripts/inject-android-native-plugins.py android
+
+      - name: Calculate next Android version
+        working-directory: \${{ runner.temp }}/newstally-source
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const fs = require('fs')
+          let previous = 18
+          try {
+            const metadata = JSON.parse(fs.readFileSync('public/apk/latest.json', 'utf8'))
+            if (Number.isSafeInteger(metadata.versionCode) && metadata.versionCode > 0) previous = metadata.versionCode
+          } catch {}
+          const code = previous + 1
+          fs.appendFileSync(process.env.GITHUB_ENV, 'APP_VERSION_CODE=' + code + '\n')
+          fs.appendFileSync(process.env.GITHUB_ENV, 'APP_VERSION_NAME=1.0.' + code + '\n')
+          console.log('Building NewsTally version 1.0.' + code + ' (versionCode ' + code + ')')
+          NODE
+
+      - name: Build signed release APK
+        working-directory: \${{ runner.temp }}/newstally-source
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re
+          path = "android/app/build.gradle"
+          with open(path, encoding="utf-8") as file:
+              source = file.read()
+          source, code_count = re.subn(r'versionCode\s+\d+', f'versionCode {os.environ["APP_VERSION_CODE"]}', source, count=1)
+          source, name_count = re.subn(r'versionName\s+"[^"]+"', f'versionName "{os.environ["APP_VERSION_NAME"]}"', source, count=1)
+          if code_count != 1 or name_count != 1:
+              raise SystemExit("Could not set Android versionCode/versionName.")
+          signing = """
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+          """
+          if "signingConfigs {" not in source:
+              source = source.replace("android {", "android {\n" + signing, 1)
+          source, release_count = re.subn(
+              r'(buildTypes\s*\{\s*release\s*\{)',
+              r'\1\n            signingConfig signingConfigs.release',
+              source,
+              count=1
+          )
+          if release_count != 1:
+              raise SystemExit("Could not attach persistent release signing config.")
+          with open(path, "w", encoding="utf-8") as file:
+              file.write(source)
+          PY
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+
+      - name: Verify APK and prepare update metadata
+        working-directory: \${{ runner.temp }}/newstally-source
+        env:
+          SOURCE_COMMIT: \${{ env.SOURCE_SHA }}
+        run: |
+          set -euo pipefail
+          mkdir -p public/downloads public/apk
+          cp android/app/build/outputs/apk/release/app-release.apk public/downloads/NewsTally.apk
+          APK_SIZE="$(stat -c%s public/downloads/NewsTally.apk)"
+          MAX_APK_SIZE=$((50 * 1024 * 1024))
+          if [ "$APK_SIZE" -gt "$MAX_APK_SIZE" ]; then
+            echo "APK exceeds the 50 MiB limit: $APK_SIZE bytes."
+            exit 1
+          fi
+          APK_SHA="$(sha256sum public/downloads/NewsTally.apk | cut -d' ' -f1)"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          CERT_INFO="$("$APKSIGNER" verify --print-certs public/downloads/NewsTally.apk 2>&1)"
+          SIGNING_CERT_SHA256="$(printf '%s\n' "$CERT_INFO" | awk -F': ' '/certificate SHA-256 digest/{print $2; exit}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          SIGNING_CERT_SHA1="$(printf '%s\n' "$CERT_INFO" | awk -F': ' '/certificate SHA-1 digest/{print $2; exit}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [ -z "$SIGNING_CERT_SHA256" ] || [ -z "$SIGNING_CERT_SHA1" ]; then
+            echo "Could not read APK signing certificate."
+            exit 1
+          fi
+          UPGRADE_REQUIRES_REINSTALL=false
+          if [ -s public/apk/latest.json ]; then
+            OLD_CERT_SHA256="$(node -e "try { const m=require('./public/apk/latest.json'); process.stdout.write((m.signingCertificateSha256||'').toLowerCase()) } catch {}")"
+            if [ -n "$OLD_CERT_SHA256" ] && [ "$OLD_CERT_SHA256" != "$SIGNING_CERT_SHA256" ]; then
+              echo "Signing certificate mismatch; refusing incompatible update."
+              exit 1
+            elif [ -z "$OLD_CERT_SHA256" ]; then
+              UPGRADE_REQUIRES_REINSTALL=true
+              echo "First persistent-signing release: existing 1.0.18 installs need one reinstall."
+            fi
+          else
+            UPGRADE_REQUIRES_REINSTALL=true
+          fi
+          BUILT_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          export APK_SIZE APK_SHA BUILT_AT SIGNING_CERT_SHA256 SIGNING_CERT_SHA1 UPGRADE_REQUIRES_REINSTALL
+          node - <<'NODE'
+          const fs = require('fs')
+          const metadata = {
+            appName: 'NewsTally',
+            packageName: 'in.newstally.app',
+            version: process.env.APP_VERSION_NAME,
+            versionCode: Number(process.env.APP_VERSION_CODE),
+            minAndroid: '7.0 (API 24)',
+            targetAndroid: '16 (API 36)',
+            builtAt: process.env.BUILT_AT,
+            sourceCommit: process.env.SOURCE_COMMIT,
+            fileName: 'NewsTally.apk',
+            fileSizeBytes: Number(process.env.APK_SIZE),
+            sha256: process.env.APK_SHA,
+            signingCertificateSha256: process.env.SIGNING_CERT_SHA256,
+            signingCertificateSha1: process.env.SIGNING_CERT_SHA1,
+            selfUpdateAvailable: true,
+            upgradeRequiresReinstall: process.env.UPGRADE_REQUIRES_REINSTALL === 'true',
+            distribution: 'direct-download-beta'
+          }
+          fs.writeFileSync('public/apk/latest.json', JSON.stringify(metadata, null, 2) + '\n')
+          NODE
+          echo "Verified APK size: $APK_SIZE bytes; SHA-256: $APK_SHA"
+          echo "Signing certificate SHA-256: $SIGNING_CERT_SHA256"
+
+      - name: Publish APK to private NewsTally repository
+        working-directory: \${{ runner.temp }}/newstally-source
+        env:
+          SOURCE_REPO_TOKEN: \${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          REMOTE_SHA="$(git -c http.extraheader="AUTHORIZATION: basic $AUTH" ls-remote origin "refs/heads/main" | cut -f1)"
+          if [ "$REMOTE_SHA" != "$SOURCE_SHA" ]; then
+            echo "Private main branch advanced during the build; refusing to publish a stale APK."
+            exit 1
+          fi
+          git add public/downloads/NewsTally.apk public/apk/latest.json public/app-assets/newstally-logo.png public/app-assets/newstally-logo-192.png public/app-assets/newstally-logo-512.png
+          git commit -m "chore(android): publish signed NewsTally APK"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:refs/heads/main
+          echo "Published signed APK and update metadata to private NewsTally main branch."
