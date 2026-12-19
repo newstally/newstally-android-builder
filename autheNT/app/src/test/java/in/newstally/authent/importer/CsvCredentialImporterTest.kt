@@ -10,7 +10,7 @@ class CsvCredentialImporterTest {
     fun importsGooglePasswordManagerCsv() {
         val result = CsvCredentialImporter.parse(
             "name,url,username,password,note\n" +
-                "\"Work, mail\",https://mail.example,person@example.com,\"p,ass\\\"word\",primary\n"
+                "\"Work, mail\",https://mail.example,person@example.com,\"p,ass\"\"word\",primary\n"
         )
 
         assertEquals(1, result.items.size)
