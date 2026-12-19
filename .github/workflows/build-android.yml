@@ -154,7 +154,7 @@ jobs:
               image = Image.open(res / folder / "ic_launcher.png")
               if image.size != (size,size):
                   raise SystemExit(f"Launcher icon has incorrect dimensions in {folder}: {image.size}")
-          for path in (res/"mipmap-anydpi-v26/ic_launcher.xml", res/"mipmap-anydpi-v26/ic_launcher_round.xml", res/"drawable/splash.xml"):
+          for path in (res/"mipmap-anydpi-v26/ic_launcher.xml", res/"mipmap-anydpi-v26/ic_launcher_round.xml", res/"drawable/nt_native_splash.xml"):
               ET.parse(path)
           if not (res/"drawable-nodpi/nt_splash_logo.png").is_file():
               raise SystemExit("Branded native splash artwork is missing.")
