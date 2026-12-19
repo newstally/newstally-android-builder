@@ -18,7 +18,8 @@ separate from the NewsTally reader app.
 - Five-minute inactivity timeout for the in-memory vault session.
 - Password/login entries and manually-added Base32 TOTP entries.
 - RFC 6238 TOTP (HMAC-SHA1, six digits, 30 seconds by default).
-- Android AutofillService for compatible username/password fields when the vault is unlocked.
+- Android AutofillService for compatible native app username/password fields when the vault is unlocked and the installed app signing certificate matches the fingerprint saved with the login.
+- Website autofill is disabled until Digital Asset Links domain-to-app verification is implemented.
 - App screenshots protected using Android FLAG_SECURE.
 - Android automatic backup is disabled for vault data.
 
@@ -31,6 +32,7 @@ separate from the NewsTally reader app.
 - Import/export, breach monitoring, password sharing or multi-device sync.
 - Independent security audit and production hardening.
 - Autofill while the vault is locked: the alpha only offers suggestions while the same app process has an unlocked vault session. It does not currently open an authentication handoff.
+- Website autofill: disabled until trusted Digital Asset Links origin verification is implemented and tested.
 - Autofill save prompts: the service intentionally does not capture or save credentials from other apps.
 
 ## Encryption and recovery caveat
