@@ -91,3 +91,5 @@ jobs:
 # Kotlin package names under the India country-code TLD are escaped for the reserved `in` keyword; the launch logo now uses one wide Compose splash.
 
 # Recompile after fixing Compose annotations and the escaped Firestore inbox model type.
+
+# Compile native Home/Live/Search/Shorts/More with native Daybook, Trending, library and inbox screens.
