@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "in.newstally.authent"
+    namespace = "com.newstally.authent"
     compileSdk = 35
 
     defaultConfig {
