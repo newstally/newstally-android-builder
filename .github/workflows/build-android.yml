@@ -266,6 +266,14 @@ jobs:
           mkdir -p public/downloads public/apk
           cp android/app/build/outputs/apk/release/app-release.apk public/downloads/NewsTally.apk
           APK_SIZE="$(stat -c%s public/downloads/NewsTally.apk)"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          BADGING="$("$AAPT" dump badging public/downloads/NewsTally.apk)"
+          printf '%s\n' "$BADGING" | grep -q "package: name='in.newstally.app'" || { echo "APK package name is not NewsTally."; exit 1; }
+          printf '%s\n' "$BADGING" | grep -q "application-icon-" || { echo "Compiled APK has no launcher icon resource."; exit 1; }
+          APK_MANIFEST="$("$AAPT" dump xmltree public/downloads/NewsTally.apk AndroidManifest.xml)"
+          printf '%s\n' "$APK_MANIFEST" | grep -q "NewsTallySearchWidgetProvider" || { echo "Search widget receiver is missing from compiled APK."; exit 1; }
+          printf '%s\n' "$APK_MANIFEST" | grep -q "NewsTallyLatestWidgetProvider" || { echo "Latest News widget receiver is missing from compiled APK."; exit 1; }
+          echo "Verified compiled APK package, launcher icon and both native widget receivers."
           APK_SHA="$(sha256sum public/downloads/NewsTally.apk | cut -d' ' -f1)"
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           CERT_INFO="$("$APKSIGNER" verify --print-certs public/downloads/NewsTally.apk 2>&1)"
