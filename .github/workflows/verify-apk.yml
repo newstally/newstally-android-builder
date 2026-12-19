@@ -1,0 +1,56 @@
+name: Verify NewsTally APK delivery paths
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .verify-apk-trigger
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-downloads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Compare direct Netlify and public domain responses
+        env:
+          USER_AGENT: Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36
+        run: |
+          set -euo pipefail
+          verify_get() {
+            label="$1"
+            url="$2"
+            body="$RUNNER_TEMP/${label}.body"
+            headers="$RUNNER_TEMP/${label}.headers"
+            code="$(curl --location --silent --show-error --max-time 20 \
+              --user-agent "$USER_AGENT" \
+              --header 'Accept: application/json, */*' \
+              --dump-header "$headers" \
+              --output "$body" \
+              --write-out '%{http_code}' "$url" || true)"
+            echo "$label HTTP $code"
+            grep -iE '^(HTTP/|server:|cf-ray:|cf-mitigated:|content-type:|content-length:|cache-control:)' "$headers" || true
+            if [ -s "$body" ]; then head -c 1000 "$body"; echo; fi
+            echo "$code" > "$RUNNER_TEMP/${label}.status"
+          }
+          verify_head() {
+            label="$1"
+            url="$2"
+            headers="$RUNNER_TEMP/${label}.headers"
+            code="$(curl --location --silent --show-error --head --max-time 20 \
+              --user-agent "$USER_AGENT" \
+              --dump-header "$headers" \
+              --output /dev/null \
+              --write-out '%{http_code}' "$url" || true)"
+            echo "$label HTTP $code"
+            grep -iE '^(HTTP/|server:|cf-ray:|cf-mitigated:|content-type:|content-length:|cache-control:)' "$headers" || true
+            echo "$code" > "$RUNNER_TEMP/${label}.status"
+          }
+          verify_get netlify_metadata 'https://6b25fd8054423ae11438b9eb--newstally.netlify.app/apk/latest.json'
+          verify_get custom_metadata 'https://newstally.in/apk/latest.json'
+          verify_head netlify_apk 'https://6b25fd8054423ae11438b9eb--newstally.netlify.app/downloads/NewsTally.apk'
+          verify_head custom_apk 'https://newstally.in/downloads/NewsTally.apk'
