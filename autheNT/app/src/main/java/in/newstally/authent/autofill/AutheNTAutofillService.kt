@@ -13,16 +13,31 @@ import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
 import com.newstally.authent.data.EntryKind
+import com.newstally.authent.security.AppSigningCertificate
 import com.newstally.authent.security.VaultSession
 import com.newstally.authent.security.VaultStore
-import java.net.URI
+import java.security.MessageDigest
 import java.util.Locale
 
-/** Offers saved login entries only while the in-memory vault session is unlocked. */
+/**
+ * Alpha Autofill is deliberately fail-closed:
+ * - only installed native apps are eligible;
+ * - the current installed app signing certificate must match the fingerprint
+ *   captured when the credential was added;
+ * - web-origin autofill is disabled until Digital Asset Links verification is
+ *   implemented and tested.
+ */
 class AutheNTAutofillService : AutofillService() {
-    private data class LoginFields(var usernameId: AutofillId? = null, var passwordId: AutofillId? = null, var webDomain: String? = null)
+    private data class LoginFields(
+        var usernameId: AutofillId? = null,
+        var passwordId: AutofillId? = null
+    )
 
-    override fun onFillRequest(request: FillRequest, cancellationSignal: android.os.CancellationSignal, callback: FillCallback) {
+    override fun onFillRequest(
+        request: FillRequest,
+        cancellationSignal: android.os.CancellationSignal,
+        callback: FillCallback
+    ) {
         if (!VaultSession.isUnlocked()) {
             callback.onSuccess(null)
             return
@@ -32,6 +47,7 @@ class AutheNTAutofillService : AutofillService() {
             callback.onSuccess(null)
             return
         }
+
         val fields = LoginFields()
         for (index in 0 until structure.windowNodeCount) {
             collectFields(structure.getWindowNodeAt(index).rootViewNode, fields)
@@ -41,13 +57,29 @@ class AutheNTAutofillService : AutofillService() {
             return
         }
 
-        val host = fields.webDomain?.lowercase(Locale.ROOT)?.trimEnd('.')
         val packageName = structure.activityComponent?.packageName
+        if (packageName.isNullOrBlank()) {
+            callback.onSuccess(null)
+            return
+        }
+        val installedSigner = AppSigningCertificate.sha256(this, packageName)
+        if (installedSigner.isNullOrBlank()) {
+            callback.onSuccess(null)
+            return
+        }
+
         val candidates = runCatching { VaultStore(this).load() }.getOrDefault(emptyList())
             .filter { item ->
-                item.kind == EntryKind.LOGIN && item.secret.isNotBlank() &&
-                    matchesSite(item.website, host, packageName)
+                item.kind == EntryKind.LOGIN &&
+                    item.secret.isNotBlank() &&
+                    item.website.equals(packageName, ignoreCase = true) &&
+                    item.appSigningCertSha256.isNotBlank() &&
+                    MessageDigest.isEqual(
+                        item.appSigningCertSha256.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8),
+                        installedSigner.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8)
+                    )
             }
+
         if (candidates.isEmpty()) {
             callback.onSuccess(null)
             return
@@ -69,32 +101,23 @@ class AutheNTAutofillService : AutofillService() {
     }
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
-        // Capturing or saving credentials from another app is intentionally disabled in this alpha.
+        // Capturing or saving credentials from other apps is intentionally disabled in this alpha.
         callback.onSuccess()
     }
 
     private fun collectFields(node: AssistStructure.ViewNode, fields: LoginFields) {
-        if (fields.webDomain.isNullOrBlank()) fields.webDomain = node.webDomain
         val hints = node.autofillHints?.toSet().orEmpty()
         val id = node.autofillId
         if (id != null) {
             if (hints.any { it == View.AUTOFILL_HINT_USERNAME || it == View.AUTOFILL_HINT_EMAIL_ADDRESS }) {
                 if (fields.usernameId == null) fields.usernameId = id
             }
-            if (hints.contains(View.AUTOFILL_HINT_PASSWORD) && fields.passwordId == null) fields.passwordId = id
+            if (hints.contains(View.AUTOFILL_HINT_PASSWORD) && fields.passwordId == null) {
+                fields.passwordId = id
+            }
         }
-        for (index in 0 until node.childCount) collectFields(node.getChildAt(index), fields)
-    }
-
-    private fun matchesSite(savedWebsite: String, requestHost: String?, packageName: String?): Boolean {
-        val saved = savedWebsite.trim().lowercase(Locale.ROOT)
-        if (saved.isBlank()) return false
-        if (packageName != null && saved == packageName.lowercase(Locale.ROOT)) return true
-        val savedHost = runCatching {
-            val candidate = if (saved.contains("://")) saved else "https://$saved"
-            URI(candidate).host?.lowercase(Locale.ROOT)?.trimEnd('.')
-        }.getOrNull() ?: return false
-        val actualHost = requestHost ?: return false
-        return actualHost == savedHost || actualHost.endsWith(".$savedHost")
+        for (index in 0 until node.childCount) {
+            collectFields(node.getChildAt(index), fields)
+        }
     }
 }
