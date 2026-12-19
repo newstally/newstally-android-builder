@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: authent-alpha-build
@@ -62,3 +62,28 @@ jobs:
           path: autheNT/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish alpha APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK="autheNT/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          sha256sum "$APK" > autheNT-alpha.apk.sha256
+          TAG="authent-alpha"
+          NOTES="autheNT Android alpha preview for testing.
+
+          Version: 0.1.0-alpha
+          Package: in.newstally.authent
+          Build: debug APK for device testing
+          Note: This is a preview build, not a production release. Uninstall may be required before installing a future build signed with a different key.
+
+          Store page: https://newstally.in/ntstore"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" autheNT-alpha.apk.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "autheNT Alpha 0.1.0" --notes "$NOTES" --prerelease
+          else
+            gh release create "$TAG" "$APK" autheNT-alpha.apk.sha256 --repo "$GITHUB_REPOSITORY" --title "autheNT Alpha 0.1.0" --notes "$NOTES" --prerelease
+          fi
+          echo "Published autheNT alpha preview asset."
