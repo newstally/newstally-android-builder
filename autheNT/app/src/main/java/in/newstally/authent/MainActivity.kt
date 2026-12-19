@@ -104,6 +104,7 @@ import com.newstally.authent.security.AppSigningCertificate
 import com.newstally.authent.security.VaultSession
 import com.newstally.authent.security.VaultStore
 import com.newstally.authent.importer.CsvCredentialImporter
+import com.newstally.authent.autofill.AutofillSaveCredentialCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -123,12 +124,12 @@ class MainActivity : FragmentActivity() {
         window.statusBarColor = android.graphics.Color.rgb(16, 26, 51)
         window.navigationBarColor = android.graphics.Color.rgb(16, 26, 51)
         val store = VaultStore(applicationContext)
-        setContent { AutheNTApp(store = store, activity = this) }
+        setContent { AutheNTApp(store = store, activity = this, pendingSaveId = intent.takeIf { it.action == com.newstally.authent.autofill.AutheNTAutofillService.ACTION_UNLOCK_AND_SAVE }?.getStringExtra(com.newstally.authent.autofill.AutheNTAutofillService.EXTRA_PENDING_SAVE_ID)) }
     }
 }
 
 @Composable
-private fun AutheNTApp(store: VaultStore, activity: FragmentActivity) {
+private fun AutheNTApp(store: VaultStore, activity: FragmentActivity, pendingSaveId: String?) {
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("authent_ui", Activity.MODE_PRIVATE) }
     var language by rememberSaveable { mutableStateOf(preferences.getString("language", "en") ?: "en") }
@@ -142,7 +143,34 @@ private fun AutheNTApp(store: VaultStore, activity: FragmentActivity) {
     var themeMode by rememberSaveable { mutableStateOf(preferences.getString("theme_mode", "system") ?: "system") }
     var biometricEnabled by remember { mutableStateOf(store.isBiometricUnlockEnabled()) }
     var importPreview by remember { mutableStateOf<com.newstally.authent.importer.CsvImportResult?>(null) }
+    var pendingCredential by remember { mutableStateOf(AutofillSaveCredentialCache.take(pendingSaveId)) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(unlocked, pendingCredential) {
+        val credential = pendingCredential
+        if (unlocked && credential != null) {
+            val merged = entries.toMutableList()
+            val existing = merged.indexOfFirst {
+                it.kind == EntryKind.LOGIN &&
+                    it.website.equals(credential.website, ignoreCase = true) &&
+                    it.username.equals(credential.username, ignoreCase = true)
+            }
+            if (existing >= 0) {
+                merged[existing] = credential.copy(id = merged[existing].id)
+            } else {
+                merged.add(credential)
+            }
+            runCatching { withContext(Dispatchers.IO) { store.save(merged) } }
+                .onSuccess {
+                    entries = merged
+                    pendingCredential = null
+                    Toast.makeText(context, text(language, "Login saved securely to your vault.", "Login आपके vault में सुरक्षित सेव हुआ।"), Toast.LENGTH_LONG).show()
+                }
+                .onFailure {
+                    Toast.makeText(context, it.message ?: "Could not save this login.", Toast.LENGTH_LONG).show()
+                }
+        }
+    }
 
     val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
