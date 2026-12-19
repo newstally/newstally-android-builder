@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.newstally.authent"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "in.newstally.authent"
