@@ -99,3 +99,5 @@ jobs:
 # Retry native compilation after Weather branch and Cloudinary Videos composable fixes.
 
 # Native compile retry: deduplicate Context import, keep one @Composable, annotate NativeCollectionsScreen.
+
+# Rebuild with the original transparent red 3D NewsTally icon used for launcher, round icon and one large splash.
