@@ -1,4 +1,4 @@
-package in.newstally.authent
+package com.newstally.authent
 
 import android.app.Activity
 import android.content.Intent
@@ -86,11 +86,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import in.newstally.authent.auth.TotpGenerator
-import in.newstally.authent.data.EntryKind
-import in.newstally.authent.data.VaultItem
-import in.newstally.authent.security.VaultSession
-import in.newstally.authent.security.VaultStore
+import com.newstally.authent.auth.TotpGenerator
+import com.newstally.authent.data.EntryKind
+import com.newstally.authent.data.VaultItem
+import com.newstally.authent.security.VaultSession
+import com.newstally.authent.security.VaultStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
