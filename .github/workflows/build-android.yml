@@ -119,6 +119,9 @@ jobs:
             echo "The official circular NewsTally logo is missing from the private source repository."
             exit 1
           fi
+          grep -q "def write_android_resources" scripts/generate-android-icons.py
+          grep -q "AppTheme.NoActionBarLaunch" scripts/inject-android-native-plugins.py
+          echo "Verified the source contains the latest circular launcher and branded native splash generators."
           python3 -m venv "$RUNNER_TEMP/nt-icon-tools"
           "$RUNNER_TEMP/nt-icon-tools/bin/pip" install --disable-pip-version-check Pillow
           "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-logo.png --web-assets public/app-assets
