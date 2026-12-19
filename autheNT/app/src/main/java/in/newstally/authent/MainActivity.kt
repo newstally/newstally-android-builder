@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.sp
 import com.newstally.authent.auth.TotpGenerator
 import com.newstally.authent.data.EntryKind
 import com.newstally.authent.data.VaultItem
+import com.newstally.authent.security.AppSigningCertificate
 import com.newstally.authent.security.VaultSession
 import com.newstally.authent.security.VaultStore
 import kotlinx.coroutines.Dispatchers
@@ -510,6 +511,7 @@ private fun EntryCard(item: VaultItem, language: String, nowSeconds: Long, onDel
 
 @Composable
 private fun AddEntryDialog(language: String, onDismiss: () -> Unit, onSave: (VaultItem) -> Unit) {
+    val context = LocalContext.current
     var kind by remember { mutableStateOf(EntryKind.LOGIN) }
     var title by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
@@ -531,7 +533,7 @@ private fun AddEntryDialog(language: String, onDismiss: () -> Unit, onSave: (Vau
                 OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text(text(language, "Account / service name", "अकाउंट / सेवा का नाम")) }, singleLine = true)
                 if (kind == EntryKind.LOGIN) {
                     OutlinedTextField(username, { username = it }, modifier = Modifier.fillMaxWidth(), label = { Text(text(language, "Username or email", "यूज़रनेम या ईमेल")) }, singleLine = true)
-                    OutlinedTextField(website, { website = it }, modifier = Modifier.fillMaxWidth(), label = { Text(text(language, "Website or app package", "वेबसाइट या ऐप पैकेज")) }, singleLine = true)
+                    OutlinedTextField(website, { website = it }, modifier = Modifier.fillMaxWidth(), label = { Text(text(language, "Installed app package (for verified autofill)", "इंस्टॉल ऐप पैकेज (सत्यापित ऑटोफिल के लिए)")) }, singleLine = true)
                 }
                 OutlinedTextField(
                     secret, { secret = it }, modifier = Modifier.fillMaxWidth(),
@@ -544,7 +546,7 @@ private fun AddEntryDialog(language: String, onDismiss: () -> Unit, onSave: (Vau
                     OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), label = { Text(text(language, "Secure note (optional)", "सुरक्षित नोट (वैकल्पिक)")) }, minLines = 2)
                     TextButton(onClick = { secret = generatePassword() }) { Text(text(language, "Generate strong password", "मज़बूत पासवर्ड बनाएँ")) }
                 } else {
-                    Text(text(language, "QR scanning will be added in a later update. Add the setup key manually for now.", "QR स्कैनिंग बाद के अपडेट में आएगी। अभी सेटअप की मैन्युअली जोड़ें।"), color = Muted, fontSize = 10.sp)
+                    Text(text(language, "QR scanning and website autofill verification will be added later. Website entries are stored, but autofill currently requires a matching installed-app signing certificate.", "QR स्कैनिंग और वेबसाइट ऑटोफिल सत्यापन बाद में आएगा। वेबसाइट सेव होगी, लेकिन अभी ऑटोफिल के लिए इंस्टॉल ऐप का साइनिंग सर्टिफिकेट मैच होना ज़रूरी है।"), color = Muted, fontSize = 10.sp)
                 }
                 if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), fontSize = 11.sp)
             }
@@ -556,7 +558,9 @@ private fun AddEntryDialog(language: String, onDismiss: () -> Unit, onSave: (Vau
                 } else if (kind == EntryKind.TOTP && !TotpGenerator.isValidSecret(secret)) {
                     error = text(language, "Enter a valid Base32 setup key.", "सही Base32 सेटअप की दर्ज करें।")
                 } else {
-                    onSave(VaultItem(kind = kind, title = title.trim(), username = username.trim(), secret = secret.trim(), website = website.trim(), notes = notes.trim()))
+                    val savedPackage = website.trim()
+                    val signingCert = if (kind == EntryKind.LOGIN) AppSigningCertificate.sha256(context, savedPackage).orEmpty() else ""
+                    onSave(VaultItem(kind = kind, title = title.trim(), username = username.trim(), secret = secret.trim(), website = savedPackage, appSigningCertSha256 = signingCert, notes = notes.trim()))
                 }
             }) { Text(text(language, "Save securely", "सुरक्षित सेव करें")) }
         },
@@ -593,7 +597,7 @@ private fun SettingsScreen(
                 Column(Modifier.fillMaxWidth().padding(17.dp)) {
                     Text(text(language, "Security", "सुरक्षा"), color = Navy, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Spacer(Modifier.height(6.dp))
-                    Text(text(language, "Your vault is encrypted on this device. It is not uploaded to a NewsTally server.", "आपका वॉल्ट इस डिवाइस पर एन्क्रिप्टेड है। इसे NewsTally सर्वर पर अपलोड नहीं किया जाता।"), color = Muted, fontSize = 12.sp)
+                    Text(text(language, "Your vault is encrypted on this device. Native-app autofill requires a matching saved signing certificate; website autofill is not enabled yet.", "आपका वॉल्ट इस डिवाइस पर एन्क्रिप्टेड है। नेटिव ऐप ऑटोफिल के लिए सेव किया हुआ साइनिंग सर्टिफिकेट मैच होना चाहिए; वेबसाइट ऑटोफिल अभी चालू नहीं है।"), color = Muted, fontSize = 12.sp)
                     Spacer(Modifier.height(12.dp))
                     FilledTonalButton(onClick = onAutofill, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Outlined.Password, contentDescription = null)
