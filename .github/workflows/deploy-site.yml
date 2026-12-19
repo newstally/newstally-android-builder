@@ -6,6 +6,13 @@ on:
       - main
     paths:
       - .deploy-site-trigger
+  workflow_run:
+    workflows:
+      - Build NewsTally APK (free public runner)
+    types:
+      - completed
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -17,6 +24,7 @@ concurrency:
 
 jobs:
   deploy-production:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     name: Test, build and publish latest NewsTally
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -70,7 +78,7 @@ jobs:
           if (metadata.signingCertificateSha256 !== '8af427bcca3bb20afc5396013d058e37b6101e5d61b785a6fdd4554d9b7ec1fe') {
             throw new Error('APK signing certificate does not match the persistent NewsTally release key.')
           }
-          if (metadata.upgradeRequiresReinstall !== true) throw new Error('The first signed release must show the one-time reinstall notice.')
+          if (typeof metadata.upgradeRequiresReinstall !== 'boolean') throw new Error('The APK metadata is missing the install-migration flag.')
           console.log('Verified NewsTally ' + metadata.version + ', ' + stat.size + ' bytes, SHA-256 ' + sha256)
           NODE
 
