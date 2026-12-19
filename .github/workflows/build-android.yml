@@ -15,7 +15,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: newstally-android-builder
@@ -312,6 +312,8 @@ jobs:
             fileName: 'NewsTally.apk',
             fileSizeBytes: Number(process.env.APK_SIZE),
             sha256: process.env.APK_SHA,
+            downloadUrl: 'https://github.com/newstally/newstally-android-builder/releases/latest/download/NewsTally.apk',
+            siteDownloadUrl: '/downloads/NewsTally.apk',
             signingCertificateSha256: process.env.SIGNING_CERT_SHA256,
             signingCertificateSha1: process.env.SIGNING_CERT_SHA1,
             selfUpdateAvailable: true,
@@ -323,7 +325,32 @@ jobs:
           echo "Verified APK size: $APK_SIZE bytes; SHA-256: $APK_SHA"
           echo "Signing certificate SHA-256: $SIGNING_CERT_SHA256"
 
-      - name: Publish APK to private NewsTally repository
+      - name: Publish signed APK as a GitHub Release asset
+        working-directory: ${{ runner.temp }}/newstally-source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          RELEASE_TAG="newstally-android-v${APP_VERSION_NAME}"
+          RELEASE_TITLE="NewsTally Android ${APP_VERSION_NAME}"
+          RELEASE_NOTES="Official signed NewsTally Android APK.
+
+          Version: ${APP_VERSION_NAME}
+          Version code: ${APP_VERSION_CODE}
+          Package: in.newstally.app
+          File size: ${APK_SIZE} bytes
+          SHA-256: ${APK_SHA}
+
+          Download from https://newstally.in/apk"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" public/downloads/NewsTally.apk --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES" --latest
+          else
+            gh release create "$RELEASE_TAG" public/downloads/NewsTally.apk --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES" --latest
+          fi
+          echo "Published the signed APK as GitHub Release asset $RELEASE_TAG."
+
+      - name: Publish APK metadata and branded assets to private NewsTally repository
         working-directory: ${{ runner.temp }}/newstally-source
         env:
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
@@ -334,10 +361,13 @@ jobs:
           AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
           REMOTE_SHA="$(git -c http.extraheader="AUTHORIZATION: basic $AUTH" ls-remote origin "refs/heads/main" | cut -f1)"
           if [ "$REMOTE_SHA" != "$SOURCE_SHA" ]; then
-            echo "Private main branch advanced during the build; refusing to publish a stale APK."
+            echo "Private main branch advanced during the build; refusing to publish stale APK metadata."
             exit 1
           fi
-          git add package.json package-lock.json public/downloads/NewsTally.apk public/apk/latest.json public/app-assets/newstally-logo.png public/app-assets/newstally-logo-192.png public/app-assets/newstally-logo-512.png public/app-assets/newstally-launcher-icon.png public/app-assets/newstally-wordmark.png
-          git commit -m "chore(android): publish signed NewsTally APK"
+          # Keep the large APK out of Netlify's static deploy. It is hosted by the
+          # GitHub Release asset above and reached through the stable Netlify redirect.
+          git rm -f public/downloads/NewsTally.apk
+          git add package.json package-lock.json public/apk/latest.json public/app-assets/newstally-logo.png public/app-assets/newstally-logo-192.png public/app-assets/newstally-logo-512.png public/app-assets/newstally-launcher-icon.png public/app-assets/newstally-wordmark.png
+          git commit -m "chore(android): publish NewsTally release metadata"
           git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:refs/heads/main
-          echo "Published signed APK and update metadata to private NewsTally main branch."
+          echo "Published release metadata; APK is served by the GitHub Release asset."
