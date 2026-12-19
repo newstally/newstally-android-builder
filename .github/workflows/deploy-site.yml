@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - .deploy-site-trigger
+      - .github/workflows/deploy-site.yml
   workflow_run:
     workflows:
       - Build NewsTally APK (free public runner)
@@ -66,12 +67,12 @@ jobs:
             throw new Error('The Android latest.json metadata is missing from private main.')
           }
           const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'))
-          const expectedDownloadUrl = 'https://github.com/newstally/newstally-android-builder/releases/latest/download/NewsTally.apk'
+          const expectedDownloadUrl = 'https://github.com/newstally/newstally-android-builder/releases/latest/download/app-release.apk'
           if (metadata.packageName !== 'in.newstally.app') throw new Error('Unexpected Android package name.')
           if (!Number.isInteger(metadata.versionCode) || metadata.versionCode < 19) throw new Error('APK versionCode is older than the signed 1.0.19 release.')
           if (!Number.isSafeInteger(metadata.fileSizeBytes) || metadata.fileSizeBytes <= 0) throw new Error('APK file size is missing from latest.json.')
           if (!/^[a-f0-9]{64}$/i.test(metadata.sha256 || '')) throw new Error('APK SHA-256 is missing or invalid.')
-          if (metadata.downloadUrl !== expectedDownloadUrl) throw new Error('APK download URL is not the stable GitHub Release asset URL.')
+          if (metadata.downloadUrl !== expectedDownloadUrl) throw new Error('APK download URL is not the current GitHub Release asset URL.')
           if (metadata.siteDownloadUrl !== '/downloads/NewsTally.apk') throw new Error('The NewsTally site download path is missing.')
           if (metadata.signingCertificateSha256 !== '8af427bcca3bb20afc5396013d058e37b6101e5d61b785a6fdd4554d9b7ec1fe') {
             throw new Error('APK signing certificate does not match the persistent NewsTally release key.')
