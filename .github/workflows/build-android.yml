@@ -215,6 +215,10 @@ jobs:
           expected_splash = source_logo.resize((1536,1536), Image.Resampling.LANCZOS)
           if ImageChops.difference(splash, expected_splash).getbbox() is not None:
               raise SystemExit("Native splash artwork differs from the approved full-resolution NewsTally app icon.")
+          foreground = Image.open(res/"drawable/ic_launcher_foreground.png").convert("RGBA")
+          bounds = foreground.getchannel("A").getbbox()
+          if bounds is None or bounds[0] < 84 or bounds[1] < 84 or bounds[2] > 348 or bounds[3] > 348:
+              raise SystemExit(f"Adaptive launcher logo must stay inside Android's central 66dp safe zone, got {bounds}")
           for path in (res/"mipmap-anydpi-v26/ic_launcher.xml", res/"mipmap-anydpi-v26/ic_launcher_round.xml", res/"drawable/nt_native_splash.xml"):
               ET.parse(path)
           splash_xml = (res/"drawable/nt_native_splash.xml").read_text(encoding="utf-8")
