@@ -19,7 +19,7 @@ jobs:
     steps:
       - name: Download verified alpha build artifact
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh run download 50495123839 \
@@ -33,7 +33,7 @@ jobs:
 
       - name: Publish public GitHub prerelease asset
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           APK="dist/app-debug.apk"
