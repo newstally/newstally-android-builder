@@ -188,7 +188,10 @@ jobs:
           for receiver in application.findall("receiver"):
               for metadata in receiver.findall("meta-data"):
                   if metadata.get(android_name) == "android.appwidget.provider":
-                      ET.parse(res / metadata.get("{http://schemas.android.com/apk/res/android}resource", "").replace("@xml/", "xml/") + ".xml")
+                      resource_name = metadata.get("{http://schemas.android.com/apk/res/android}resource", "").replace("@xml/", "")
+                      if not resource_name:
+                          raise SystemExit("Widget provider metadata has no XML resource.")
+                      ET.parse(res / "xml" / (resource_name + ".xml"))
           allowed = {"LinearLayout", "FrameLayout", "RelativeLayout", "GridLayout", "TextView", "ImageView", "Button", "ImageButton", "ProgressBar", "Chronometer", "AnalogClock", "ViewStub", "CheckBox", "Switch", "RadioButton"}
           for path in (res / "layout").glob("nt_widget_*.xml"):
               layout = ET.parse(path).getroot()
