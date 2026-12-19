@@ -1,4 +1,4 @@
-package in.newstally.authent.data
+package com.newstally.authent.data
 
 import java.util.UUID
 
