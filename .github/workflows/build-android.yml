@@ -108,7 +108,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
-          npm install --save-exact --no-audit --no-fund @capacitor/app@8
+          npm install --save-exact --no-audit --no-fund @capacitor/core@8 @capacitor/app@8
           npm install --no-save --package-lock=false --no-audit --no-fund --prefer-offline @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8 @capacitor/splash-screen@8
 
       - name: Download official NewsTally logo and prepare icon tooling
