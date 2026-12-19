@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -794,7 +796,7 @@ private fun SettingsScreen(
             TopAppBar(title = { Text(text(language, "Settings", "सेटिंग्स"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) })
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().padding(padding).padding(18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(17.dp)) {
                     Text(text(language, "Security", "सुरक्षा"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -854,7 +856,7 @@ private fun SettingsScreen(
                     Text(text(language, "Encrypted cloud backup is not enabled yet. Keep a separate secure copy of your CSV export.", "Encrypted cloud backup अभी चालू नहीं है। CSV export की अलग सुरक्षित copy रखें।"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onLock, modifier = Modifier.fillMaxWidth().height(50.dp)) {
                 Icon(Icons.Outlined.Lock, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
