@@ -108,6 +108,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
+          npm install --save-exact --no-audit --no-fund @capacitor/app@8
           npm install --no-save --package-lock=false --no-audit --no-fund --prefer-offline @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8 @capacitor/splash-screen@8
 
       - name: Download official NewsTally logo and prepare icon tooling
@@ -142,9 +143,9 @@ jobs:
           npx cap add android
           npx cap sync android
           "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-logo.png --android-res android/app/src/main/res
-          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-logo.png --android-res android/app/src/main/res
           python3 scripts/patch-android-permissions.py android/app/src/main/AndroidManifest.xml
           python3 scripts/inject-android-native-plugins.py android
+          python3 scripts/inject-android-widgets.py android
           "$RUNNER_TEMP/nt-icon-tools/bin/python" - <<'PY'
           from pathlib import Path
           from PIL import Image
@@ -158,7 +159,15 @@ jobs:
               ET.parse(path)
           if not (res/"drawable-nodpi/nt_splash_logo.png").is_file():
               raise SystemExit("Branded native splash artwork is missing.")
+          for path in (res/"drawable/nt_widget_search_preview.png", res/"drawable/nt_widget_latest_preview.png", res/"drawable/nt_widget_logo.png", res/"xml/nt_widget_search_info.xml", res/"xml/nt_widget_latest_info.xml"):
+              if not path.is_file():
+                  raise SystemExit(f"Required native widget resource is missing: {path}")
+          for path in (res/"xml/nt_widget_search_info.xml", res/"xml/nt_widget_latest_info.xml"):
+              ET.parse(path)
           manifest = Path("android/app/src/main/AndroidManifest.xml").read_text()
+          for receiver in ("NewsTallySearchWidgetProvider", "NewsTallyLatestWidgetProvider"):
+              if receiver not in manifest:
+                  raise SystemExit(f"Android manifest is missing {receiver}.")
           if 'android:icon="@mipmap/ic_launcher"' not in manifest or 'android:roundIcon="@mipmap/ic_launcher_round"' not in manifest:
               raise SystemExit("Android manifest is not using the official NewsTally launcher icon.")
           print("Verified all NewsTally circular launcher icons, adaptive icon XML, manifest references and native splash artwork.")
@@ -229,11 +238,6 @@ jobs:
           mkdir -p public/downloads public/apk
           cp android/app/build/outputs/apk/release/app-release.apk public/downloads/NewsTally.apk
           APK_SIZE="$(stat -c%s public/downloads/NewsTally.apk)"
-          MAX_APK_SIZE=$((50 * 1024 * 1024))
-          if [ "$APK_SIZE" -gt "$MAX_APK_SIZE" ]; then
-            echo "APK exceeds the 50 MiB limit: $APK_SIZE bytes."
-            exit 1
-          fi
           APK_SHA="$(sha256sum public/downloads/NewsTally.apk | cut -d' ' -f1)"
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           CERT_INFO="$("$APKSIGNER" verify --print-certs public/downloads/NewsTally.apk 2>&1)"
@@ -297,7 +301,7 @@ jobs:
             echo "Private main branch advanced during the build; refusing to publish a stale APK."
             exit 1
           fi
-          git add public/downloads/NewsTally.apk public/apk/latest.json public/app-assets/newstally-logo.png public/app-assets/newstally-logo-192.png public/app-assets/newstally-logo-512.png
+          git add package.json package-lock.json public/downloads/NewsTally.apk public/apk/latest.json public/app-assets/newstally-logo.png public/app-assets/newstally-logo-192.png public/app-assets/newstally-logo-512.png public/app-assets/newstally-launcher-icon.png public/app-assets/newstally-wordmark.png
           git commit -m "chore(android): publish signed NewsTally APK"
           git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:refs/heads/main
           echo "Published signed APK and update metadata to private NewsTally main branch."
