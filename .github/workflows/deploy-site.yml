@@ -115,7 +115,10 @@ jobs:
         working-directory: ${{ runner.temp }}/newstally-site-source
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors \
+          USER_AGENT='Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors \
+            --user-agent "$USER_AGENT" \
+            --header 'Accept: application/json, */*' \
             https://newstally.in/apk/latest.json --output "$RUNNER_TEMP/live-latest.json"
           node - <<'NODE'
           const fs = require('fs')
@@ -126,5 +129,6 @@ jobs:
           }
           console.log('Production metadata verified: ' + live.version)
           NODE
-          curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors --head \
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors --head \
+            --user-agent "$USER_AGENT" \
             https://newstally.in/downloads/NewsTally.apk
