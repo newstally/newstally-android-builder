@@ -58,11 +58,12 @@ jobs:
 
       - name: Download private NewsTally source
         env:
-          SOURCE_REPO_TOKEN: \${{ secrets.SOURCE_REPO_TOKEN }}
-          SOURCE_REF: \${{ inputs.source_ref }}
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ inputs.source_ref }}
         run: |
           set -euo pipefail
-          if [ -z "\${SOURCE_REPO_TOKEN:-}" ]; then
+          SOURCE_REF="${SOURCE_REF:-main}"
+          if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
             echo "Missing SOURCE_REPO_TOKEN secret."
             exit 1
           fi
@@ -79,16 +80,16 @@ jobs:
           echo "Verified private source ref: $SOURCE_REF ($SOURCE_SHA)"
 
       - name: Configure persistent Android release signing
-        working-directory: \${{ runner.temp }}/newstally-source
+        working-directory: ${{ runner.temp }}/newstally-source
         env:
-          ANDROID_KEYSTORE_BASE64: \${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: \${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: \${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: \${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           for key in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
-            if [ -z "\${!key:-}" ]; then
+            if [ -z "${!key:-}" ]; then
               echo "Missing required Actions secret: $key"
               exit 1
             fi
@@ -103,14 +104,14 @@ jobs:
           echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Install web and Capacitor dependencies
-        working-directory: \${{ runner.temp }}/newstally-source
+        working-directory: ${{ runner.temp }}/newstally-source
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
           npm install --no-save --package-lock=false --no-audit --no-fund --prefer-offline @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8
 
       - name: Download official NewsTally logo and prepare icon tooling
-        working-directory: \${{ runner.temp }}/newstally-source
+        working-directory: ${{ runner.temp }}/newstally-source
         run: |
           set -euo pipefail
           mkdir -p public/app-assets
@@ -121,7 +122,7 @@ jobs:
           "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-logo.png --web-assets public/app-assets
 
       - name: Build NewsTally web application
-        working-directory: \${{ runner.temp }}/newstally-source
+        working-directory: ${{ runner.temp }}/newstally-source
         env:
           VITE_NEWS_API_URL: https://newstally-api.newstallyofficial.workers.dev
           VITE_LIVE_NEWS_API_URL: https://newstally-live-news.newstallyofficial.workers.dev
@@ -130,7 +131,7 @@ jobs:
         run: npm run build
 
       - name: Generate Android wrapper and NewsTally native plugins
-        working-directory: \${{ runner.temp }}/newstally-source
+        working-directory: ${{ runner.temp }}/newstally-source
         run: |
           set -euo pipefail
           npx cap add android
@@ -140,7 +141,7 @@ jobs:
           python3 scripts/inject-android-native-plugins.py android
 
       - name: Calculate next Android version
-        working-directory: \${{ runner.temp }}/newstally-source
+        working-directory: ${{ runner.temp }}/newstally-source
         run: |
           set -euo pipefail
           node - <<'NODE'
@@ -157,7 +158,7 @@ jobs:
           NODE
 
       - name: Build signed release APK
-        working-directory: \${{ runner.temp }}/newstally-source
+        working-directory: ${{ runner.temp }}/newstally-source
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -197,7 +198,7 @@ jobs:
           ./gradlew --no-daemon assembleRelease
 
       - name: Verify APK and prepare update metadata
-        working-directory: \${{ runner.temp }}/newstally-source
+        working-directory: ${{ runner.temp }}/newstally-source
         run: |
           set -euo pipefail
           SOURCE_COMMIT="$SOURCE_SHA"
@@ -259,9 +260,9 @@ jobs:
           echo "Signing certificate SHA-256: $SIGNING_CERT_SHA256"
 
       - name: Publish APK to private NewsTally repository
-        working-directory: \${{ runner.temp }}/newstally-source
+        working-directory: ${{ runner.temp }}/newstally-source
         env:
-          SOURCE_REPO_TOKEN: \${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
