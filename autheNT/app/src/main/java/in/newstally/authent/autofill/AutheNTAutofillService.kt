@@ -102,9 +102,6 @@ class AutheNTAutofillService : AutofillService() {
             val datasetBuilder = Dataset.Builder(presentation)
                 .setValue(passwordId, AutofillValue.forText(item.secret))
             fields.usernameId?.let { datasetBuilder.setValue(it, AutofillValue.forText(item.username)) }
-            if (webDomain.isNotBlank()) {
-                runCatching { datasetBuilder.setWebDomain(webDomain) }
-            }
             response.addDataset(datasetBuilder.build())
         }
         callback.onSuccess(response.build())
