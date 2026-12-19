@@ -1,6 +1,12 @@
 package com.newstally.authent.security
 
 import android.content.Context
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.security.KeyStore
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import com.newstally.authent.data.EntryKind
 import com.newstally.authent.data.VaultItem
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
@@ -21,6 +27,7 @@ import javax.crypto.spec.SecretKeySpec
 class VaultStore(context: Context) {
     private val appContext = context.applicationContext
     private val preferences = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val biometricPreferences = appContext.getSharedPreferences(BIOMETRIC_PREFS_NAME, Context.MODE_PRIVATE)
     private val vaultFile = File(appContext.noBackupFilesDir, VAULT_FILE_NAME)
 
     fun hasVault(): Boolean = preferences.contains(SALT_KEY) && vaultFile.isFile
@@ -92,6 +99,120 @@ class VaultStore(context: Context) {
     }
 
     fun lock() = VaultSession.clear()
+
+    fun isBiometricUnlockEnabled(): Boolean =
+        biometricPreferences.contains(BIOMETRIC_CIPHERTEXT_KEY) &&
+            biometricPreferences.contains(BIOMETRIC_IV_KEY)
+
+    /** Create a one-use cipher; the caller must pass it to BiometricPrompt. */
+    @Synchronized
+    fun prepareBiometricEnrollmentCipher(): Cipher {
+        require(VaultSession.isUnlocked()) { "Unlock the vault with your master password first." }
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        if (keyStore.containsAlias(BIOMETRIC_KEY_ALIAS)) {
+            keyStore.deleteEntry(BIOMETRIC_KEY_ALIAS)
+        }
+        biometricPreferences.edit().clear().commit()
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        val spec = KeyGenParameterSpec.Builder(
+            BIOMETRIC_KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setRandomizedEncryptionRequired(true)
+            .setUserAuthenticationRequired(true)
+            .setInvalidatedByBiometricEnrollment(true)
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
+                } else {
+                    setUserAuthenticationValidityDurationSeconds(-1)
+                }
+            }
+            .build()
+        generator.init(spec)
+        val secretKey = generator.generateKey()
+        return Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(Cipher.ENCRYPT_MODE, secretKey)
+        }
+    }
+
+    @Synchronized
+    fun completeBiometricEnrollment(cipher: Cipher) {
+        val vaultKey = VaultSession.copyKey()
+            ?: error("Vault session expired. Unlock again and retry.")
+        try {
+            val wrappedKey = cipher.doFinal(vaultKey)
+            val iv = cipher.iv
+            check(iv.isNotEmpty() && wrappedKey.isNotEmpty()) { "Could not protect the vault key." }
+            check(
+                biometricPreferences.edit()
+                    .putString(BIOMETRIC_IV_KEY, android.util.Base64.encodeToString(iv, android.util.Base64.NO_WRAP))
+                    .putString(BIOMETRIC_CIPHERTEXT_KEY, android.util.Base64.encodeToString(wrappedKey, android.util.Base64.NO_WRAP))
+                    .commit()
+            ) { "Could not save biometric unlock settings." }
+            java.util.Arrays.fill(wrappedKey, 0)
+            java.util.Arrays.fill(iv, 0)
+        } finally {
+            java.util.Arrays.fill(vaultKey, 0)
+        }
+    }
+
+    @Synchronized
+    fun prepareBiometricUnlockCipher(): Cipher {
+        check(isBiometricUnlockEnabled()) { "Fingerprint unlock is not enabled." }
+        val iv = android.util.Base64.decode(
+            biometricPreferences.getString(BIOMETRIC_IV_KEY, null) ?: error("Biometric settings are incomplete."),
+            android.util.Base64.NO_WRAP
+        )
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val secretKey = keyStore.getKey(BIOMETRIC_KEY_ALIAS, null) as? SecretKey
+            ?: error("Biometric key is unavailable. Unlock with your master password and enable it again.")
+        return try {
+            Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+            }
+        } finally {
+            java.util.Arrays.fill(iv, 0)
+        }
+    }
+
+    @Synchronized
+    fun unlockWithBiometric(cipher: Cipher): Boolean {
+        val encoded = biometricPreferences.getString(BIOMETRIC_CIPHERTEXT_KEY, null) ?: return false
+        val wrappedKey = try {
+            android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP)
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
+        val vaultKey = try {
+            cipher.doFinal(wrappedKey)
+        } catch (_: Exception) {
+            return false
+        } finally {
+            java.util.Arrays.fill(wrappedKey, 0)
+        }
+        return try {
+            if (vaultKey.size != KEY_LENGTH || !vaultFile.isFile) return false
+            decodeItems(decryptFile(vaultKey, vaultFile.readBytes()))
+            VaultSession.activate(vaultKey)
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            java.util.Arrays.fill(vaultKey, 0)
+        }
+    }
+
+    @Synchronized
+    fun disableBiometricUnlock() {
+        biometricPreferences.edit().clear().commit()
+        runCatching {
+            KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(BIOMETRIC_KEY_ALIAS)
+        }
+    }
 
     private fun deriveKey(password: CharArray, salt: ByteArray): ByteArray {
         val parameters = Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
@@ -207,6 +328,11 @@ class VaultStore(context: Context) {
     companion object {
         const val MIN_MASTER_PASSWORD_LENGTH = 12
         private const val PREFS_NAME = "authent_vault_metadata"
+        private const val BIOMETRIC_PREFS_NAME = "authent_biometric"
+        private const val BIOMETRIC_IV_KEY = "wrapped_vault_key_iv"
+        private const val BIOMETRIC_CIPHERTEXT_KEY = "wrapped_vault_key_ciphertext"
+        private const val BIOMETRIC_KEY_ALIAS = "autheNT.biometric.vault-key.v1"
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val SALT_KEY = "argon2_salt"
         private const val VAULT_FILE_NAME = "authent-vault.bin"
         private const val SALT_LENGTH = 16
