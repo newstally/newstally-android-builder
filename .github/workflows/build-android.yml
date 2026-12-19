@@ -186,9 +186,17 @@ jobs:
           expected_receivers = {".widgets.NewsTallySearchWidgetProvider", ".widgets.NewsTallyLatestWidgetProvider"}
           if not expected_receivers.issubset(receivers):
               raise SystemExit(f"Android widget receivers are missing: {expected_receivers - receivers}")
-          services = {node.get(android_name, "") for node in application.findall("service")}
-          if ".widgets.NewsTallyRemoteViewsService" not in services:
+          collection_service = next((node for node in application.findall("service") if node.get(android_name) == ".widgets.NewsTallyRemoteViewsService"), None)
+          if collection_service is None:
               raise SystemExit("Android Latest News RemoteViewsService is missing.")
+          if collection_service.get("{http://schemas.android.com/apk/res/android}permission") != "android.permission.BIND_REMOTEVIEWS":
+              raise SystemExit("Latest News collection service must use BIND_REMOTEVIEWS.")
+          for receiver in application.findall("receiver"):
+              receiver_name = receiver.get(android_name, "")
+              if receiver_name in expected_receivers:
+                  actions = {node.get(android_name, "") for node in receiver.iter("action")}
+                  if "android.intent.action.MY_PACKAGE_REPLACED" not in actions:
+                      raise SystemExit(f"{receiver_name} does not refresh existing widgets after app updates.")
           for receiver in application.findall("receiver"):
               for metadata in receiver.findall("meta-data"):
                   if metadata.get(android_name) == "android.appwidget.provider":
@@ -277,7 +285,9 @@ jobs:
           APK_MANIFEST="$("$AAPT" dump xmltree public/downloads/NewsTally.apk AndroidManifest.xml)"
           printf '%s\n' "$APK_MANIFEST" | grep -q "NewsTallySearchWidgetProvider" || { echo "Search widget receiver is missing from compiled APK."; exit 1; }
           printf '%s\n' "$APK_MANIFEST" | grep -q "NewsTallyLatestWidgetProvider" || { echo "Latest News widget receiver is missing from compiled APK."; exit 1; }
-          echo "Verified compiled APK package, launcher icon and both native widget receivers."
+          printf '%s\n' "$APK_MANIFEST" | grep -q "NewsTallyRemoteViewsService" || { echo "Latest News scrolling collection service is missing from compiled APK."; exit 1; }
+          printf '%s\n' "$APK_MANIFEST" | grep -q "MY_PACKAGE_REPLACED" || { echo "Widget rebind broadcast is missing from compiled APK."; exit 1; }
+          echo "Verified compiled APK package, icon, widget receivers, collection service and post-update widget rebind."
           APK_SHA="$(sha256sum public/downloads/NewsTally.apk | cut -d' ' -f1)"
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           CERT_INFO="$("$APKSIGNER" verify --print-certs public/downloads/NewsTally.apk 2>&1)"
