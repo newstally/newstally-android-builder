@@ -250,6 +250,10 @@ private fun AutheNTApp(store: VaultStore, activity: FragmentActivity, pendingSav
                                 unlocked = true
                                 error = ""
                             } else {
+                                if (!enrolling) {
+                                    store.disableBiometricUnlock()
+                                    biometricEnabled = false
+                                }
                                 error = text(language, "Biometric verification could not unlock the vault. Use your master password.", "Biometric से वॉल्ट नहीं खुला। मास्टर पासवर्ड इस्तेमाल करें।")
                             }
                         }
@@ -368,6 +372,7 @@ private fun AutheNTApp(store: VaultStore, activity: FragmentActivity, pendingSav
                         language = if (language == "en") "hi" else "en"
                         preferences.edit().putString("language", language).apply()
                     },
+                    onBack = { selectedTab = 0 },
                     onAutofill = {
                         runCatching {
                             activity.startActivity(
@@ -443,9 +448,11 @@ private fun AutheNTApp(store: VaultStore, activity: FragmentActivity, pendingSav
                     },
                     confirmButton = {
                         Button(onClick = {
-                            val existingKeys = entries.map { it.website.lowercase() + "|" + it.username.lowercase() + "|" + it.secret }.toSet()
+                            val existingKeys = entries.map {
+                                it.website.lowercase() + "|" + it.username.lowercase() + "|" + it.secret
+                            }.toMutableSet()
                             val additions = preview.items.filter {
-                                it.website.lowercase() + "|" + it.username.lowercase() + "|" + it.secret !in existingKeys
+                                existingKeys.add(it.website.lowercase() + "|" + it.username.lowercase() + "|" + it.secret)
                             }
                             val merged = entries + additions
                             scope.launch {
@@ -793,7 +800,7 @@ private fun AddEntryDialog(language: String, onDismiss: () -> Unit, onSave: (Vau
                 } else {
                     val savedPackage = website.trim()
                     val signingCert = if (kind == EntryKind.LOGIN) AppSigningCertificate.sha256(context, savedPackage).orEmpty() else ""
-                    onSave(VaultItem(kind = kind, title = title.trim(), username = username.trim(), secret = secret.trim(), website = savedPackage, appSigningCertSha256 = signingCert, notes = notes.trim()))
+                    onSave(VaultItem(kind = kind, title = title.trim(), username = username.trim(), secret = if (kind == EntryKind.LOGIN) secret else secret.trim(), website = savedPackage, appSigningCertSha256 = signingCert, notes = notes.trim()))
                 }
             }) { Text(text(language, "Save securely", "सुरक्षित सेव करें")) }
         },
@@ -816,6 +823,7 @@ private fun FilterChoice(label: String, selected: Boolean, onClick: () -> Unit) 
 private fun SettingsScreen(
     language: String,
     onLanguage: () -> Unit,
+    onBack: () -> Unit,
     onAutofill: () -> Unit,
     onLock: () -> Unit,
     themeMode: String,
@@ -827,7 +835,14 @@ private fun SettingsScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(title = { Text(text(language, "Settings", "सेटिंग्स"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) })
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = text(language, "Back", "वापस"))
+                    }
+                },
+                title = { Text(text(language, "Settings", "सेटिंग्स"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) }
+            )
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
