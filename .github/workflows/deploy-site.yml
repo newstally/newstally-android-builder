@@ -61,26 +61,36 @@ jobs:
           set -euo pipefail
           node - <<'NODE'
           const fs = require('fs')
-          const crypto = require('crypto')
           const metadataPath = 'public/apk/latest.json'
-          const apkPath = 'public/downloads/NewsTally.apk'
-          if (!fs.existsSync(metadataPath) || !fs.existsSync(apkPath)) {
-            throw new Error('The signed APK or latest.json is missing from private main.')
+          if (!fs.existsSync(metadataPath)) {
+            throw new Error('The Android latest.json metadata is missing from private main.')
           }
           const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'))
-          const stat = fs.statSync(apkPath)
-          const sha256 = crypto.createHash('sha256').update(fs.readFileSync(apkPath)).digest('hex')
+          const expectedDownloadUrl = 'https://github.com/newstally/newstally-android-builder/releases/latest/download/NewsTally.apk'
           if (metadata.packageName !== 'in.newstally.app') throw new Error('Unexpected Android package name.')
           if (!Number.isInteger(metadata.versionCode) || metadata.versionCode < 19) throw new Error('APK versionCode is older than the signed 1.0.19 release.')
-          if (stat.size > 50 * 1024 * 1024) throw new Error('APK exceeds the 50 MiB website distribution limit.')
-          if (stat.size !== metadata.fileSizeBytes) throw new Error('APK file size does not match latest.json.')
-          if (sha256 !== metadata.sha256) throw new Error('APK SHA-256 does not match latest.json.')
+          if (!Number.isSafeInteger(metadata.fileSizeBytes) || metadata.fileSizeBytes <= 0) throw new Error('APK file size is missing from latest.json.')
+          if (!/^[a-f0-9]{64}$/i.test(metadata.sha256 || '')) throw new Error('APK SHA-256 is missing or invalid.')
+          if (metadata.downloadUrl !== expectedDownloadUrl) throw new Error('APK download URL is not the stable GitHub Release asset URL.')
+          if (metadata.siteDownloadUrl !== '/downloads/NewsTally.apk') throw new Error('The NewsTally site download path is missing.')
           if (metadata.signingCertificateSha256 !== '8af427bcca3bb20afc5396013d058e37b6101e5d61b785a6fdd4554d9b7ec1fe') {
             throw new Error('APK signing certificate does not match the persistent NewsTally release key.')
           }
           if (typeof metadata.upgradeRequiresReinstall !== 'boolean') throw new Error('The APK metadata is missing the install-migration flag.')
-          console.log('Verified NewsTally ' + metadata.version + ', ' + stat.size + ' bytes, SHA-256 ' + sha256)
+          if (fs.existsSync('public/downloads/NewsTally.apk')) {
+            throw new Error('Large APK must be hosted as a GitHub Release asset, not bundled into the Netlify static deploy.')
+          }
+          console.log('Verified NewsTally ' + metadata.version + ', ' + metadata.fileSizeBytes + ' bytes, release checksum and signing certificate metadata.')
           NODE
+
+      - name: Verify latest GitHub Release APK asset
+        working-directory: ${{ runner.temp }}/newstally-site-source
+        run: |
+          set -euo pipefail
+          DOWNLOAD_URL="$(node -p "require('./public/apk/latest.json').downloadUrl")"
+          curl --fail --location --silent --show-error --head --max-time 60 "$DOWNLOAD_URL" > "$RUNNER_TEMP/newstally-apk-head.txt"
+          grep -Eiq '^HTTP/[^ ]+ 200' "$RUNNER_TEMP/newstally-apk-head.txt" || { cat "$RUNNER_TEMP/newstally-apk-head.txt"; echo "Latest GitHub Release APK is not downloadable."; exit 1; }
+          echo "Verified latest GitHub Release APK asset is reachable."
 
       - name: Install locked dependencies
         working-directory: ${{ runner.temp }}/newstally-site-source
