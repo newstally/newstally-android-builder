@@ -1,62 +1,61 @@
 # autheNT Android
 
-A standalone native Android app for NewsTally. This project is intentionally
-separate from the NewsTally reader app.
+A standalone native Android password manager and authenticator from NewsTally.
+It is kept separate from the NewsTally reader app.
 
-- Android application ID: in.newstally.authent
-- Current version: 0.1.0-alpha
+- Android application ID: `in.newstally.authent`
+- Current version: `0.2.0-alpha`
 - UI: Kotlin + Jetpack Compose
-- Default language: English; Hindi resources and in-app language toggle included
 - Minimum Android version: Android 8.0 (API 26)
+- Languages: English and Hindi
+- Appearance: System, Light and Dark modes
 
-## Included in this alpha foundation
+## Implemented in this preview
 
-- Local vault file stored in Android noBackupFilesDir.
+- Device-local vault file stored in Android `noBackupFilesDir`; the app requests no network permission and does not upload credentials.
 - Argon2id (v1.3, 3 iterations, 64 MiB memory, one lane) derives a 256-bit key from the master password.
 - AES-256-GCM authenticated encryption with a fresh random 96-bit nonce per vault write.
-- Master password is not stored. Derived key is retained in process memory only while the vault is unlocked.
+- Master password is not stored. The derived key is held in process memory only while unlocked.
 - Five-minute inactivity timeout for the in-memory vault session.
-- Password/login entries and manually-added Base32 TOTP entries.
+- Optional strong-biometric unlock. A non-exportable Android Keystore AES key wraps the vault key; Android's biometric prompt authorizes each unwrap. The master password remains the recovery route on this device.
+- Password/login entries, password generation and manually-added Base32 TOTP entries.
 - RFC 6238 TOTP (HMAC-SHA1, six digits, 30 seconds by default).
-- Android AutofillService for compatible native app username/password fields when the vault is unlocked and the installed app signing certificate matches the fingerprint saved with the login.
-- Website autofill is disabled until Digital Asset Links domain-to-app verification is implemented.
-- App screenshots protected using Android FLAG_SECURE.
+- CSV password import through Android's file picker. Supports common exports with fields such as `name,title,url,website,username,email,password,secret,note,notes`, quoted commas and escaped quotes. Import is previewed and confirmed before merging.
+- Android AutofillService returns save metadata for compatible login/signup fields. Android displays its system save confirmation; credentials are added only after that save action is accepted and the vault is unlocked.
+- Autofill matching for native apps is bound to the installed app signing-certificate fingerprint captured at save time.
+- Website fill uses the browser-provided web domain and is limited by browser/Android Autofill support and its domain trust checks.
+- App screenshots protected using Android `FLAG_SECURE`.
 - Android automatic backup is disabled for vault data.
 
-## Not included yet — do not treat as released
+## Autofill compatibility
 
-- Android Credential Provider / passkey create, sign-in and credential sync.
+autheNT does not inspect arbitrary screens or intercept arbitrary login forms. An app or browser must expose supported Android Autofill fields (for example username/email and password/new-password hints) and invoke the Android Autofill framework. When that framework offers a save confirmation and the user accepts it, Android calls this service to save the credential.
+
+Native app credentials are matched by package plus signing-certificate fingerprint. Web credentials are matched against the web domain supplied by the browser; the browser and Android's domain trust checks may restrict filling on some sites. No password-manager can guarantee a save prompt on every app or site.
+
+Keep the vault unlocked while completing a sign-up or login that should be saved. If the vault is locked when Android calls the save service, autheNT fails closed instead of writing an unencrypted pending credential.
+
+## Not included yet — do not treat this preview as a production release
+
+- Credential Manager passkey provider: passkey creation, sign-in and sync.
 - QR-code scanning for TOTP setup.
-- Biometric and Android Keystore-backed vault-key wrapping.
-- Encrypted Google Drive backup/restore and recovery-key export.
-- Import/export, breach monitoring, password sharing or multi-device sync.
-- Independent security audit and production hardening.
-- Autofill while the vault is locked: the alpha only offers suggestions while the same app process has an unlocked vault session. It does not currently open an authentication handoff.
-- Website autofill: disabled until trusted Digital Asset Links origin verification is implemented and tested.
-- Autofill save prompts: the service intentionally does not capture or save credentials from other apps.
+- Encrypted backup/restore, recovery-key export and secure credential export.
+- Import formats beyond CSV.
+- Credential breach monitoring, password sharing or multi-device sync.
+- Independent third-party security audit and full production hardening.
+- A persistent release-signing key and verified Play/App signing pipeline.
 
 ## Encryption and recovery caveat
 
-The alpha derives its vault key from the master password and a random salt. The
-salt is stored locally; the key and password are not. If the user forgets the
-master password, the current alpha has no recovery flow. Do not put irreplaceable
-credentials in this development build. Future Drive backup must use a separate
-portable recovery mechanism and client-side encryption; a device-bound Android
-Keystore key alone cannot decrypt a backup on a replacement phone.
+The master password derives the vault key using a random salt. The salt is stored locally; the password and unwrapped vault key are not. The optional biometric key is non-exportable in Android Keystore and is tied to this device's biometric state. If the master password is forgotten and the biometric key is lost or invalidated, the current build has no recovery flow. Do not put irreplaceable credentials in this preview.
 
-This is an initial engineering build, not a claim of audited or production-grade
-security. Security-sensitive features will remain disabled until implemented,
-tested on real devices and reviewed.
+This is an engineering preview, not a claim of audited or production-grade security. A production release requires completion of passkey and recovery requirements, persistent release signing, device/OS compatibility testing, security review and a signed release build.
 
 ## Build
 
-The Build autheNT Alpha GitHub Actions workflow runs Gradle unit tests and
-builds a debug APK. It uploads the APK as a short-lived workflow artifact for
-internal testing only. Debug builds are not release-signed and must not be
-distributed publicly. A separate persistent signing key, integrity verification,
-privacy documentation and security review are required before any public release.
+The GitHub Actions workflow runs Gradle unit tests and builds a debug APK for device testing. Debug APKs are not release-signed and must not be distributed as a production app.
 
-Build locally with Java 17 and Android SDK 35:
+Build with Java 17 and Android SDK 35:
 
     gradle -p autheNT clean :app:testDebugUnitTest :app:assembleDebug
 
@@ -64,5 +63,4 @@ The debug APK is written to:
 
     autheNT/app/build/outputs/apk/debug/app-debug.apk
 
-
-Latest alpha note: native-app Autofill is certificate-bound and fails closed. Web-origin filling remains disabled pending Digital Asset Links validation.
+The vault and credential values remain on-device. CSV import reads the selected document through Android's content provider, parses it in memory and writes only the imported records into the encrypted vault.
