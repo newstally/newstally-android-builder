@@ -115,7 +115,7 @@ jobs:
         working-directory: ${{ runner.temp }}/newstally-source
         run: |
           set -euo pipefail
-          WORDMARK="public/app-assets/newstally-wordmark.png"
+          WORDMARK=".github/brand/newstally-official-wordmark.webp"
           if [ ! -s "$WORDMARK" ]; then
             echo "The official NewsTally wordmark source is missing from private main."
             exit 1
@@ -131,7 +131,7 @@ jobs:
           "$RUNNER_TEMP/nt-icon-tools/bin/python" - <<'PY'
           from pathlib import Path
           from PIL import Image
-          wordmark = Image.open(Path("public/app-assets/newstally-wordmark.png"))
+          wordmark = Image.open(Path(".github/brand/newstally-official-wordmark.webp"))
           if wordmark.width < 400 or wordmark.height < 80 or wordmark.width / wordmark.height < 2.2:
               raise SystemExit(f"NewsTally wordmark has unexpected dimensions: {wordmark.size}")
           print(f"Verified official horizontal NewsTally wordmark: {wordmark.size}")
@@ -183,7 +183,7 @@ jobs:
           set -euo pipefail
           npx cap add android
           npx cap sync android
-          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-wordmark.png --android-res android/app/src/main/res
+          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo .github/brand/newstally-official-wordmark.webp --android-res android/app/src/main/res
           python3 scripts/patch-android-permissions.py android/app/src/main/AndroidManifest.xml
           python3 scripts/inject-android-native-plugins.py android
           python3 scripts/inject-android-widgets.py android
