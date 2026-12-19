@@ -1,8 +1,8 @@
-package in.newstally.authent.security
+package com.newstally.authent.security
 
 import android.content.Context
-import in.newstally.authent.data.EntryKind
-import in.newstally.authent.data.VaultItem
+import com.newstally.authent.data.EntryKind
+import com.newstally.authent.data.VaultItem
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.params.Argon2Parameters
 import org.json.JSONArray
