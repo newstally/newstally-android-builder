@@ -440,7 +440,9 @@ private fun UnlockScreen(
     busy: Boolean,
     error: String,
     onSubmit: () -> Unit,
-    onLanguage: () -> Unit
+    onLanguage: () -> Unit,
+    biometricEnabled: Boolean,
+    onBiometricUnlock: () -> Unit
 ) {
     var visible by rememberSaveable { mutableStateOf(false) }
     Column(
@@ -463,10 +465,10 @@ private fun UnlockScreen(
             Icon(Icons.Outlined.Shield, contentDescription = null, tint = Color.White, modifier = Modifier.size(42.dp))
         }
         Spacer(Modifier.height(18.dp))
-        Text("autheNT", color = Navy, fontSize = 31.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.2).sp)
+        Text("autheNT", color = MaterialTheme.colorScheme.onSurface, fontSize = 31.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.2).sp)
         Text(
             text(language, "Your secure sign-in vault", "आपका सुरक्षित साइन-इन वॉल्ट"),
-            color = Muted, fontSize = 14.sp
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp
         )
         Spacer(Modifier.height(34.dp))
         Text(
@@ -505,6 +507,14 @@ private fun UnlockScreen(
             Icon(Icons.Outlined.Lock, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text(if (busy) text(language, "Please wait…", "कृपया प्रतीक्षा करें…") else text(language, if (hasVault) "Unlock vault" else "Create encrypted vault", if (hasVault) "वॉल्ट अनलॉक करें" else "एन्क्रिप्टेड वॉल्ट बनाएँ"))
+        }
+        if (hasVault && biometricEnabled) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = onBiometricUnlock, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+                Icon(Icons.Outlined.Fingerprint, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(text(language, "Unlock with fingerprint", "Fingerprint से अनलॉक करें"))
+            }
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -548,7 +558,7 @@ private fun VaultHome(
     }
 
     Scaffold(
-        containerColor = Canvas,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
@@ -559,7 +569,7 @@ private fun VaultHome(
                 },
                 actions = {
                     IconButton(onClick = onSettings) {
-                        Icon(Icons.Outlined.Settings, contentDescription = text(language, "Settings", "सेटिंग्स"), tint = Navy)
+                        Icon(Icons.Outlined.Settings, contentDescription = text(language, "Settings", "सेटिंग्स"), tint = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             )
@@ -570,7 +580,7 @@ private fun VaultHome(
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = Color.White) {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 NavigationBarItem(selected = selectedTab == 0, onClick = { onTabChange(0) }, icon = { Icon(Icons.Outlined.Shield, contentDescription = null) }, label = { Text(text(language, "Home", "होम")) })
                 NavigationBarItem(selected = selectedTab == 1, onClick = { onTabChange(1) }, icon = { Icon(Icons.Outlined.Security, contentDescription = null) }, label = { Text(text(language, "Codes", "कोड")) })
                 NavigationBarItem(selected = selectedTab == 2, onClick = { onTabChange(2) }, icon = { Icon(Icons.Outlined.Key, contentDescription = null) }, label = { Text(text(language, "Passwords", "पासवर्ड")) })
@@ -771,7 +781,12 @@ private fun SettingsScreen(
     language: String,
     onLanguage: () -> Unit,
     onAutofill: () -> Unit,
-    onLock: () -> Unit
+    onLock: () -> Unit,
+    themeMode: String,
+    onThemeChange: (String) -> Unit,
+    biometricEnabled: Boolean,
+    onBiometricToggle: () -> Unit,
+    onImport: () -> Unit
 ) {
     Scaffold(
         containerColor = Canvas,
@@ -784,8 +799,14 @@ private fun SettingsScreen(
                 Column(Modifier.fillMaxWidth().padding(17.dp)) {
                     Text(text(language, "Security", "सुरक्षा"), color = Navy, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Spacer(Modifier.height(6.dp))
-                    Text(text(language, "Your vault is encrypted on this device. Native-app autofill requires a matching saved signing certificate; website autofill is not enabled yet.", "आपका वॉल्ट इस डिवाइस पर एन्क्रिप्टेड है। नेटिव ऐप ऑटोफिल के लिए सेव किया हुआ साइनिंग सर्टिफिकेट मैच होना चाहिए; वेबसाइट ऑटोफिल अभी चालू नहीं है।"), color = Muted, fontSize = 12.sp)
+                    Text(text(language, "Vault contents stay encrypted on this device. Autofill can show save prompts in apps and sites that expose compatible Android autofill fields.", "वॉल्ट का डेटा इसी डिवाइस पर एन्क्रिप्टेड रहता है। जिन apps और sites में Android Autofill fields उपलब्ध हैं, वहाँ save prompt मिल सकता है।"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     Spacer(Modifier.height(12.dp))
+                    FilledTonalButton(onClick = onBiometricToggle, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.Fingerprint, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (biometricEnabled) text(language, "Disable fingerprint unlock", "Fingerprint unlock बंद करें") else text(language, "Enable fingerprint unlock", "Fingerprint unlock चालू करें"))
+                    }
+                    Spacer(Modifier.height(8.dp))
                     FilledTonalButton(onClick = onAutofill, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Outlined.Password, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -793,7 +814,18 @@ private fun SettingsScreen(
                     }
                 }
             }
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(17.dp)) {
+                    Text(text(language, "Appearance", "दिखावट"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChoice(text(language, "System", "सिस्टम"), themeMode == "system") { onThemeChange("system") }
+                        FilterChoice(text(language, "Light", "लाइट"), themeMode == "light") { onThemeChange("light") }
+                        FilterChoice(text(language, "Dark", "डार्क"), themeMode == "dark") { onThemeChange("dark") }
+                    }
+                }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                 Row(Modifier.fillMaxWidth().clickable(onClick = onLanguage).padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Language, tint = Blue, contentDescription = null)
                     Spacer(Modifier.width(12.dp))
@@ -804,10 +836,22 @@ private fun SettingsScreen(
                     Text(text(language, "Change", "बदलें"), color = Blue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(17.dp)) {
-                    Text(text(language, "Backup", "बैकअप"), color = Navy, fontWeight = FontWeight.Bold)
-                    Text(text(language, "Encrypted Google Drive backup is planned and is not available in this alpha.", "एन्क्रिप्टेड Google Drive बैकअप की योजना है, लेकिन इस alpha में उपलब्ध नहीं है।"), color = Muted, fontSize = 12.sp)
+                    Text(text(language, "Password import", "पासवर्ड इम्पोर्ट"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                    Text(text(language, "Import CSV exports from Google Password Manager and other password managers. Review the count before adding entries.", "Google Password Manager और दूसरे password managers की CSV export इम्पोर्ट करें। एंट्री जोड़ने से पहले count देखें।"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    Spacer(Modifier.height(10.dp))
+                    FilledTonalButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.Add, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(text(language, "Import CSV file", "CSV फ़ाइल इम्पोर्ट करें"))
+                    }
+                }
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(17.dp)) {
+                    Text(text(language, "Backup", "बैकअप"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                    Text(text(language, "Encrypted cloud backup is not enabled yet. Keep a separate secure copy of your CSV export.", "Encrypted cloud backup अभी चालू नहीं है। CSV export की अलग सुरक्षित copy रखें।"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -816,7 +860,7 @@ private fun SettingsScreen(
                 Spacer(Modifier.width(8.dp))
                 Text(text(language, "Lock vault", "वॉल्ट लॉक करें"))
             }
-            Text("autheNT · 0.1.0-alpha", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+            Text("autheNT · 0.2.0", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
     }
 }
