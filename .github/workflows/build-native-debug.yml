@@ -1,4 +1,5 @@
 name: NewsTally native Android debug build
+# Compile source from the private native-android-kotlin-migration branch.
 
 on:
   push:
