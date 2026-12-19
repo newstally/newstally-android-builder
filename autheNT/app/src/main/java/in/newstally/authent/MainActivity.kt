@@ -137,7 +137,104 @@ private fun AutheNTApp(store: VaultStore, activity: Activity) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var themeMode by rememberSaveable { mutableStateOf(preferences.getString("theme_mode", "system") ?: "system") }
+    var biometricEnabled by remember { mutableStateOf(store.isBiometricUnlockEnabled()) }
+    var importPreview by remember { mutableStateOf<com.newstally.authent.importer.CsvImportResult?>(null) }
     val scope = rememberCoroutineScope()
+
+    val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val parsed = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                            val output = ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                require(total <= 5 * 1024 * 1024) { "CSV is larger than 5 MB." }
+                                output.write(buffer, 0, count)
+                            }
+                            output.toByteArray()
+                        } ?: error("Could not open the selected CSV file.")
+                        try {
+                            CsvCredentialImporter.parse(String(bytes, Charsets.UTF_8))
+                        } finally {
+                            java.util.Arrays.fill(bytes, 0)
+                        }
+                    }
+                }
+                parsed.onSuccess { importPreview = it }
+                    .onFailure { Toast.makeText(context, it.message ?: "CSV import failed", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    fun runBiometric(enrolling: Boolean) {
+        scope.launch {
+            val biometricManager = BiometricManager.from(context)
+            if (biometricManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_SUCCESS) {
+                Toast.makeText(context, text(language, "Set up a strong fingerprint or biometric in Android Settings first.", "पहले Android Settings में fingerprint सेट करें।"), Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val cipher = runCatching {
+                withContext(Dispatchers.IO) {
+                    if (enrolling) store.prepareBiometricEnrollmentCipher() else store.prepareBiometricUnlockCipher()
+                }
+            }.getOrElse {
+                Toast.makeText(context, it.message ?: "Biometric unlock is unavailable.", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val prompt = BiometricPrompt(
+                activity as FragmentActivity,
+                ContextCompat.getMainExecutor(context),
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        super.onAuthenticationSucceeded(result)
+                        val authenticatedCipher = result.cryptoObject?.cipher ?: cipher
+                        scope.launch {
+                            val success = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    if (enrolling) {
+                                        store.completeBiometricEnrollment(authenticatedCipher)
+                                        true
+                                    } else {
+                                        store.unlockWithBiometric(authenticatedCipher)
+                                    }
+                                }
+                            }.getOrDefault(false)
+                            if (enrolling && success) {
+                                biometricEnabled = store.isBiometricUnlockEnabled()
+                                Toast.makeText(context, text(language, "Fingerprint unlock enabled.", "Fingerprint unlock चालू हो गया।"), Toast.LENGTH_SHORT).show()
+                            } else if (!enrolling && success) {
+                                entries = withContext(Dispatchers.IO) { store.load() }
+                                unlocked = true
+                                error = ""
+                            } else {
+                                error = text(language, "Biometric verification could not unlock the vault. Use your master password.", "Biometric से वॉल्ट नहीं खुला। मास्टर पासवर्ड इस्तेमाल करें।")
+                            }
+                        }
+                    }
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        super.onAuthenticationError(errorCode, errString)
+                        if (errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON && errorCode != BiometricPrompt.ERROR_USER_CANCELED) {
+                            Toast.makeText(context, errString, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            )
+            val promptInfo = BiometricPrompt.PromptInfo.Builder()
+                .setTitle(if (enrolling) "Enable fingerprint unlock" else "Unlock autheNT")
+                .setSubtitle(if (enrolling) "Confirm your biometric to protect the vault key" else "Verify to unlock your encrypted vault")
+                .setNegativeButtonText("Use master password")
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                .build()
+            prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(cipher))
+        }
+    }
 
     LaunchedEffect(unlocked) {
         while (unlocked) {
