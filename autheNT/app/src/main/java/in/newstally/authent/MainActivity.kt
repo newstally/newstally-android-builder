@@ -121,7 +121,7 @@ private fun AutheNTApp(store: VaultStore, activity: Activity) {
     var hasVault by remember { mutableStateOf(store.hasVault()) }
     var unlocked by remember { mutableStateOf(VaultSession.isUnlocked()) }
     var entries by remember { mutableStateOf(if (unlocked) store.load() else emptyList()) }
-    var masterPassword by rememberSaveable { mutableStateOf("") }
+    var masterPassword by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
