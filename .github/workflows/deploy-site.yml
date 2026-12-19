@@ -89,7 +89,7 @@ jobs:
           set -euo pipefail
           DOWNLOAD_URL="$(node -p "require('./public/apk/latest.json').downloadUrl")"
           curl --fail --location --silent --show-error --head --max-time 60 "$DOWNLOAD_URL" > "$RUNNER_TEMP/newstally-apk-head.txt"
-          APK_HTTP_STATUS="$(awk '/^HTTP\\// { status=$2 } END { print status }' "$RUNNER_TEMP/newstally-apk-head.txt")"
+          APK_HTTP_STATUS="$(awk '/^HTTP\// { status=$2 } END { print status }' "$RUNNER_TEMP/newstally-apk-head.txt")"
           if [ "$APK_HTTP_STATUS" != "200" ]; then
             cat "$RUNNER_TEMP/newstally-apk-head.txt"
             echo "Latest GitHub Release APK did not finish with HTTP 200 (received $APK_HTTP_STATUS)."
