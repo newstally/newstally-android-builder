@@ -116,18 +116,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p public/app-assets
-          if [ ! -s public/app-assets/newstally-wordmark-source.jpg ]; then
-            echo "The approved text-only NewsTally wordmark source is missing from the private source repository."
+          if [ ! -s public/app-assets/newstally-logo.png ]; then
+            echo "The official NewsTally logo is missing from the private source repository."
             exit 1
           fi
-          grep -q "def write_android_resources" scripts/generate-android-icons.py
-          grep -q "def make_icon" scripts/generate-android-icons.py
+          grep -q "def load_wordmark" scripts/generate-android-icons.py
+          grep -q "erase_right" scripts/generate-android-icons.py
           grep -q "WHITE = (255, 255, 255)" scripts/generate-android-icons.py
           grep -q "AppTheme.NoActionBarLaunch" scripts/inject-android-native-plugins.py
-          echo "Verified text-only black/navy NewsTally wordmark icon generator and native splash generator."
+          echo "Verified original-colour NewsTally wordmark extraction and square launcher icon generator."
           python3 -m venv "$RUNNER_TEMP/nt-icon-tools"
           "$RUNNER_TEMP/nt-icon-tools/bin/pip" install --disable-pip-version-check Pillow
-          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-wordmark-source.jpg --web-assets public/app-assets
+          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-logo.png --web-assets public/app-assets
 
       - name: Build NewsTally web application
         working-directory: ${{ runner.temp }}/newstally-source
