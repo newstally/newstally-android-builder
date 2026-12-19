@@ -1,4 +1,4 @@
-package in.newstally.authent.auth
+package com.newstally.authent.auth
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
