@@ -1,1 +1,1 @@
-Run read-only checks on the published APK endpoints using a mobile browser user agent.
+Run final read-only checks for the published NewsTally APK after release 1.0.26 and production deployment.
