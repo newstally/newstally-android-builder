@@ -189,15 +189,15 @@ jobs:
           for path in (res/"mipmap-anydpi-v26/ic_launcher.xml", res/"mipmap-anydpi-v26/ic_launcher_round.xml", res/"drawable/nt_native_splash.xml"):
               ET.parse(path)
           splash_xml = (res/"drawable/nt_native_splash.xml").read_text(encoding="utf-8")
-          if "center_inside" not in splash_xml:
-              raise SystemExit("Splash artwork must scale inside the full device viewport.")
+          if 'android:gravity="center"' not in splash_xml:
+              raise SystemExit("Splash bitmap must be centered on the native white screen.")
           capacitor = json.loads(Path("capacitor.config.json").read_text(encoding="utf-8"))
           splash_config = capacitor.get("plugins", {}).get("SplashScreen", {})
-          if splash_config.get("backgroundColor") != "#FFFFFF" or splash_config.get("launchAutoHide") is not True or splash_config.get("launchShowDuration", 0) < 1600:
-              raise SystemExit("Native splash must use the white brand background and stay visible until the home shell appears.")
+          if splash_config.get("backgroundColor") != "#FFFFFF" or splash_config.get("launchAutoHide") is not True or splash_config.get("launchShowDuration", 0) < 1600 or splash_config.get("androidScaleType") != "CENTER_INSIDE":
+              raise SystemExit("Native splash must use the white brand background, fit the full logo and stay visible until the home shell appears.")
           if not (res/"drawable-nodpi/nt_splash_logo.png").is_file():
               raise SystemExit("Branded native splash artwork is missing.")
-          for path in (res/"drawable/nt_widget_search_preview.png", res/"drawable/nt_widget_latest_preview.png", res/"drawable/nt_widget_logo.png", res/"xml/nt_widget_search_info.xml", res/"xml/nt_widget_latest_info.xml"):
+          for path in (res/"drawable/nt_widget_search_preview.png", res/"drawable/nt_widget_latest_preview.png", res/"drawable/nt_widget_logo.png", res/"drawable/nt_widget_live_dot.xml", res/"drawable/nt_widget_more_bg.xml", res/"xml/nt_widget_search_info.xml", res/"xml/nt_widget_latest_info.xml"):
               if not path.is_file():
                   raise SystemExit(f"Required native widget resource is missing: {path}")
           for path in (res/"xml/nt_widget_search_info.xml", res/"xml/nt_widget_latest_info.xml"):
