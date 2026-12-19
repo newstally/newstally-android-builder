@@ -111,24 +111,32 @@ jobs:
           npm install --save-exact --no-audit --no-fund @capacitor/core@8 @capacitor/app@8
           npm install --no-save --package-lock=false --no-audit --no-fund --prefer-offline @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8 @capacitor/splash-screen@8
 
-      - name: Download official NewsTally logo and prepare icon tooling
+      - name: Use the committed NewsTally wordmark and prepare icon tooling
         working-directory: ${{ runner.temp }}/newstally-source
         run: |
           set -euo pipefail
-          mkdir -p public/app-assets
-          mkdir -p public/app-assets
-          curl --fail --location --retry 3 --retry-all-errors --connect-timeout 15 --max-time 90 \
-            "https://i.postimg.cc/dLTgRxbL/cropped-circle-image.png" \
-            --output public/app-assets/newstally-logo.png
-          test -s public/app-assets/newstally-logo.png
+          WORDMARK="public/app-assets/newstally-wordmark.png"
+          if [ ! -s "$WORDMARK" ]; then
+            echo "The approved clean NewsTally wordmark is missing from private main."
+            exit 1
+          fi
           grep -q "def load_wordmark" scripts/generate-android-icons.py
-          grep -q "erase_right" scripts/generate-android-icons.py
+          grep -q "def make_icon" scripts/generate-android-icons.py
           grep -q "WHITE = (255, 255, 255)" scripts/generate-android-icons.py
           grep -q "AppTheme.NoActionBarLaunch" scripts/inject-android-native-plugins.py
-          echo "Verified original-colour NewsTally wordmark extraction and square launcher icon generator."
           python3 -m venv "$RUNNER_TEMP/nt-icon-tools"
           "$RUNNER_TEMP/nt-icon-tools/bin/pip" install --disable-pip-version-check Pillow
-          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-logo.png --web-assets public/app-assets
+          "$RUNNER_TEMP/nt-icon-tools/bin/python" - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          path = Path("public/app-assets/newstally-wordmark.png")
+          with Image.open(path) as image:
+              width, height = image.size
+              if width < 400 or height < 80 or width / height < 2.2:
+                  raise SystemExit(f"Approved clean NewsTally wordmark has unexpected dimensions: {width}x{height}")
+          print("Using committed clean NewsTally wordmark: no external image download or generated replacement.")
+          PY
+          "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo "$WORDMARK" --web-assets public/app-assets
 
       - name: Build NewsTally web application
         working-directory: ${{ runner.temp }}/newstally-source
