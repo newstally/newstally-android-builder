@@ -1,6 +1,11 @@
 name: Deploy NewsTally website to Netlify (free public runner)
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - .deploy-site-trigger
   workflow_dispatch:
 
 permissions:
