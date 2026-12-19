@@ -333,6 +333,8 @@ jobs:
           set -euo pipefail
           RELEASE_TAG="newstally-android-v${APP_VERSION_NAME}"
           RELEASE_TITLE="NewsTally Android ${APP_VERSION_NAME}"
+          APK_SIZE="$(node -p "require('./public/apk/latest.json').fileSizeBytes")"
+          APK_SHA="$(node -p "require('./public/apk/latest.json').sha256")"
           RELEASE_NOTES="Official signed NewsTally Android APK.
 
           Version: ${APP_VERSION_NAME}
