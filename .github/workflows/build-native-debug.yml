@@ -1,5 +1,6 @@
 name: NewsTally native Android debug build
 # Compile source from the private native-android-kotlin-migration branch.
+# Kotlin 2.5.0 and Compose Compiler 2.5.0 are pinned together for BOM 2026.12.
 
 on:
   push:
