@@ -372,7 +372,9 @@ jobs:
           fi
           # Keep the large APK out of Netlify's static deploy. It is hosted by the
           # GitHub Release asset above and reached through the stable Netlify redirect.
-          git rm -f public/downloads/NewsTally.apk
+          if git ls-files --error-unmatch public/downloads/NewsTally.apk >/dev/null 2>&1; then
+            git rm -f public/downloads/NewsTally.apk
+          fi
           git add package.json package-lock.json public/apk/latest.json public/app-assets/newstally-logo.png public/app-assets/newstally-logo-192.png public/app-assets/newstally-logo-512.png public/app-assets/newstally-launcher-icon.png public/app-assets/newstally-wordmark.png
           git commit -m "chore(android): publish NewsTally release metadata"
           git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:refs/heads/main
