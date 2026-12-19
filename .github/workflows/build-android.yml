@@ -1,6 +1,11 @@
 name: Build NewsTally APK (free public runner)
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/build-android.yml
   workflow_dispatch:
     inputs:
       source_ref:
