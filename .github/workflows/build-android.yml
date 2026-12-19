@@ -1,3 +1,4 @@
+# Native app source is fetched from newstallyv1/native-android-kotlin-migration.
 name: Build NewsTally APK (free public runner)
 
 on:
