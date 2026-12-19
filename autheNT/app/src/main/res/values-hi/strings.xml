@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">autheNT</string>
+    <string name="autofill_service_name">autheNT ऑटोफिल</string>
+    <string name="autofill_service_description">वॉल्ट अनलॉक रहने पर अपने एन्क्रिप्टेड autheNT वॉल्ट से सेव किए गए लॉगिन भरें।</string>
+</resources>
