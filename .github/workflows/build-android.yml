@@ -123,7 +123,8 @@ jobs:
           grep -q "def load_wordmark" scripts/generate-android-icons.py
           grep -q "def load_app_icon" scripts/generate-android-icons.py
           grep -q "def make_icon" scripts/generate-android-icons.py
-          grep -q "center_inside" scripts/generate-android-icons.py
+          grep -q 'android:gravity="center"' scripts/generate-android-icons.py
+          grep -q "CENTER_INSIDE" capacitor.config.json
           grep -q "WHITE = (255, 255, 255)" scripts/generate-android-icons.py
           grep -q "AppTheme.NoActionBarLaunch" scripts/inject-android-native-plugins.py
           python3 -m venv "$RUNNER_TEMP/nt-icon-tools"
