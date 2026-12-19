@@ -101,3 +101,5 @@ jobs:
 # Native compile retry: deduplicate Context import, keep one @Composable, annotate NativeCollectionsScreen.
 
 # Rebuild with the original transparent red 3D NewsTally icon used for launcher, round icon and one large splash.
+
+# Final source-head verification: navy Android system launch frame and NativeIconSplash entry point.
