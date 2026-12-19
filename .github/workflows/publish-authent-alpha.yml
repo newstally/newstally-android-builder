@@ -1,0 +1,61 @@
+name: Publish autheNT Alpha Preview
+
+on:
+  push:
+    branches:
+      - authent-development
+    paths:
+      - ".github/workflows/publish-authent-alpha.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    name: Publish the already-tested autheNT APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verified alpha build artifact
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 50495123839 \
+            --repo "$GITHUB_REPOSITORY" \
+            --name authent-alpha-debug-apk \
+            --dir dist
+          APK="dist/app-debug.apk"
+          test -s "$APK"
+          sha256sum "$APK" > dist/autheNT-alpha.apk.sha256
+          echo "APK_SIZE=$(stat -c%s "$APK")" >> "$GITHUB_ENV"
+
+      - name: Publish public GitHub prerelease asset
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK="dist/app-debug.apk"
+          CHECKSUM="dist/autheNT-alpha.apk.sha256"
+          TAG="authent-alpha"
+          NOTES="autheNT Android alpha preview for device testing.
+
+          Version: 0.1.0-alpha
+          Package: in.newstally.authent
+          APK size: \${APK_SIZE} bytes
+          Build source: successful GitHub Actions build and TOTP unit test (run 19).
+
+          This is an alpha preview. The app stores vault content locally on the device.
+          Future preview versions may require reinstalling if the signing key changes.
+
+          Store page: https://newstally.in/ntstore"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" "$CHECKSUM" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "autheNT Alpha 0.1.0" --notes "$NOTES" --prerelease
+          else
+            gh release create "$TAG" "$APK" "$CHECKSUM" --repo "$GITHUB_REPOSITORY" \
+              --title "autheNT Alpha 0.1.0" --notes "$NOTES" --prerelease
+          fi
+          echo "autheNT alpha is available at https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
