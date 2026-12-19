@@ -36,7 +36,7 @@ object CsvCredentialImporter {
         var skipped = 0
         val imported = ArrayList<VaultItem>()
         rows.drop(1).forEach { row ->
-            val password = row.getOrNull(passwordIndex).orEmpty().trim()
+            val password = row.getOrNull(passwordIndex).orEmpty()
             val username = row.getOrNull(usernameIndex).orEmpty().trim()
             val website = row.getOrNull(urlIndex).orEmpty().trim()
             val providedName = row.getOrNull(nameIndex).orEmpty().trim()
