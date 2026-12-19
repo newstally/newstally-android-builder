@@ -68,6 +68,12 @@ class AutheNTAutofillService : AutofillService() {
             arrayOf(passwordId)
         )
         fields.usernameId?.let { saveInfo.setOptionalIds(arrayOf(it)) }
+        if (fields.webDomain.isNotBlank()) {
+            saveInfo.setDescription(
+                "Website: " + normalizeDomain(fields.webDomain) +
+                    ". Verify this website before saving. Website autofill stays disabled until domain ownership verification is implemented."
+            )
+        }
         response.setSaveInfo(saveInfo.build())
 
         val packageName = structure.activityComponent?.packageName.orEmpty()
@@ -78,21 +84,24 @@ class AutheNTAutofillService : AutofillService() {
             ""
         }
 
-        val candidates = runCatching { VaultStore(this).load() }.getOrDefault(emptyList())
-            .filter { item ->
-                item.kind == EntryKind.LOGIN &&
-                    item.secret.isNotBlank() &&
-                    if (webDomain.isNotBlank()) {
-                        normalizeDomain(item.website) == normalizeDomain(webDomain)
-                    } else {
+        // Website credentials are saveable by exact host, but are not offered for
+        // filling until Digital Asset Links verification and an explicit warning
+        // / per-dataset confirmation flow have been implemented.
+        val candidates = if (webDomain.isNotBlank()) {
+            emptyList()
+        } else {
+            runCatching { VaultStore(this).load() }.getOrDefault(emptyList())
+                .filter { item ->
+                    item.kind == EntryKind.LOGIN &&
+                        item.secret.isNotBlank() &&
                         item.website.equals(packageName, ignoreCase = true) &&
-                            item.appSigningCertSha256.isNotBlank() &&
-                            MessageDigest.isEqual(
-                                item.appSigningCertSha256.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8),
-                                installedSigner.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8)
-                            )
-                    }
-            }
+                        item.appSigningCertSha256.isNotBlank() &&
+                        MessageDigest.isEqual(
+                            item.appSigningCertSha256.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8),
+                            installedSigner.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8)
+                        )
+                }
+        }
 
         candidates.take(5).forEach { item ->
             val label = if (item.username.isBlank()) item.title else item.title + " · " + item.username
