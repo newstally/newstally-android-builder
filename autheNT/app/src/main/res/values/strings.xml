@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">autheNT</string>
+    <string name="autofill_service_name">autheNT Autofill</string>
+    <string name="autofill_service_description">Fill saved logins from your encrypted autheNT vault while the vault is unlocked.</string>
+</resources>
