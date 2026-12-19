@@ -85,3 +85,5 @@ jobs:
           path: ${{ runner.temp }}/newstally-private-source/native-android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+# Source branch includes native lock, reader library, Glance widgets and a single system splash; compile with AGP legacy DSL compatibility.
