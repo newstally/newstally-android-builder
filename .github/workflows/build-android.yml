@@ -145,7 +145,7 @@ jobs:
           "$RUNNER_TEMP/nt-icon-tools/bin/python" scripts/generate-android-icons.py --logo public/app-assets/newstally-logo.png --android-res android/app/src/main/res
           python3 scripts/patch-android-permissions.py android/app/src/main/AndroidManifest.xml
           python3 scripts/inject-android-native-plugins.py android
-          python3 - <<'PY'
+          "$RUNNER_TEMP/nt-icon-tools/bin/python" - <<'PY'
           from pathlib import Path
           from PIL import Image
           import xml.etree.ElementTree as ET
