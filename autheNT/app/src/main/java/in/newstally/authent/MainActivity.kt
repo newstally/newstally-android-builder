@@ -473,7 +473,7 @@ private fun UnlockScreen(
         Spacer(Modifier.height(34.dp))
         Text(
             text(language, if (hasVault) "Welcome back" else "Create your vault", if (hasVault) "वापसी पर स्वागत है" else "अपना वॉल्ट बनाएँ"),
-            color = Navy, fontSize = 22.sp, fontWeight = FontWeight.Bold
+            color = MaterialTheme.colorScheme.onSurface, fontSize = 22.sp, fontWeight = FontWeight.Bold
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -482,7 +482,7 @@ private fun UnlockScreen(
                 else "Choose a strong master password with at least 12 characters. It cannot be reset by NewsTally.",
                 if (hasVault) "एन्क्रिप्टेड वॉल्ट अनलॉक करने के लिए मास्टर पासवर्ड दर्ज करें।"
                 else "कम से कम 12 अक्षरों का मज़बूत मास्टर पासवर्ड चुनें। NewsTally इसे रीसेट नहीं कर सकता।"),
-            color = Muted, fontSize = 12.sp, lineHeight = 19.sp
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 19.sp
         )
         Spacer(Modifier.height(22.dp))
         OutlinedTextField(
@@ -621,7 +621,7 @@ private fun VaultHome(
                 Text(entries.size.toString(), color = Muted, fontSize = 11.sp)
             }
             if (visibleEntries.isEmpty()) {
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Outlined.Key, tint = Blue, modifier = Modifier.size(32.dp), contentDescription = null)
                         Spacer(Modifier.height(10.dp))
@@ -789,7 +789,7 @@ private fun SettingsScreen(
     onImport: () -> Unit
 ) {
     Scaffold(
-        containerColor = Canvas,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(title = { Text(text(language, "Settings", "सेटिंग्स"), color = Navy, fontWeight = FontWeight.Bold) })
         }
