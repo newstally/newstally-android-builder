@@ -520,10 +520,10 @@ private fun UnlockScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Security, tint = Blue, modifier = Modifier.size(15.dp), contentDescription = null)
             Spacer(Modifier.width(6.dp))
-            Text(text(language, "Encrypted on this device", "इस डिवाइस पर एन्क्रिप्टेड"), color = Muted, fontSize = 11.sp)
+            Text(text(language, "Encrypted on this device", "इस डिवाइस पर एन्क्रिप्टेड"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         }
         Spacer(Modifier.weight(1f))
-        Text(text(language, "No account required · Works offline", "अकाउंट ज़रूरी नहीं · ऑफलाइन काम करता है"), color = Muted, fontSize = 10.sp)
+        Text(text(language, "No account required · Works offline", "अकाउंट ज़रूरी नहीं · ऑफलाइन काम करता है"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
     }
 }
 
@@ -563,8 +563,8 @@ private fun VaultHome(
             TopAppBar(
                 title = {
                     Column {
-                        Text("autheNT", color = Navy, fontWeight = FontWeight.Black, fontSize = 21.sp)
-                        Text(text(language, "Your secure vault", "आपका सुरक्षित वॉल्ट"), color = Muted, fontSize = 10.sp)
+                        Text("autheNT", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Black, fontSize = 21.sp)
+                        Text(text(language, "Your secure vault", "आपका सुरक्षित वॉल्ट"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
                 },
                 actions = {
@@ -616,17 +616,17 @@ private fun VaultHome(
                         2 -> text(language, "Saved passwords", "सेव पासवर्ड")
                         else -> text(language, "Your entries", "आपकी एंट्री")
                     },
-                    color = Navy, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f)
+                    color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f)
                 )
-                Text(entries.size.toString(), color = Muted, fontSize = 11.sp)
+                Text(entries.size.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             }
             if (visibleEntries.isEmpty()) {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Outlined.Key, tint = Blue, modifier = Modifier.size(32.dp), contentDescription = null)
                         Spacer(Modifier.height(10.dp))
-                        Text(text(language, "Your vault is ready", "आपका वॉल्ट तैयार है"), color = Navy, fontWeight = FontWeight.Bold)
-                        Text(text(language, "Add your first password or authenticator setup key.", "अपना पहला पासवर्ड या ऑथेंटिकेटर सेटअप की जोड़ें।"), color = Muted, fontSize = 11.sp)
+                        Text(text(language, "Your vault is ready", "आपका वॉल्ट तैयार है"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                        Text(text(language, "Add your first password or authenticator setup key.", "अपना पहला पासवर्ड या ऑथेंटिकेटर सेटअप की जोड़ें।"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                 }
             } else {
@@ -659,7 +659,7 @@ private fun EntryCard(item: VaultItem, language: String, nowSeconds: Long, onDel
     val code = remember(item.secret, nowSeconds / 30L, isTotp) {
         if (isTotp) runCatching { TotpGenerator.generate(item.secret, nowSeconds) }.getOrNull() else null
     }
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(17.dp)) {
         Column(Modifier.fillMaxWidth().padding(15.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(37.dp).background(if (isTotp) Color(0xFFEAF1FF) else Color(0xFFEFF2F7), RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
@@ -667,20 +667,20 @@ private fun EntryCard(item: VaultItem, language: String, nowSeconds: Long, onDel
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(item.title, color = Navy, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text(if (item.website.isNotBlank()) item.website else item.username, color = Muted, fontSize = 10.sp)
+                    Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(if (item.website.isNotBlank()) item.website else item.username, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                 }
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Outlined.DeleteOutline, tint = Muted, contentDescription = text(language, "Delete entry", "एंट्री हटाएँ"))
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Divider(color = Color(0xFFEFF1F5))
+            Divider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(10.dp))
             if (isTotp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(code ?: text(language, "Invalid secret", "गलत secret"), color = if (code == null) Color(0xFFB3261E) else Blue, fontWeight = FontWeight.ExtraBold, fontSize = 25.sp, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
-                    Text((30 - (nowSeconds % 30)).toString() + "s", color = Muted, fontSize = 11.sp)
+                    Text((30 - (nowSeconds % 30)).toString() + "s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     IconButton(onClick = { if (code != null) clipboard.setText(AnnotatedString(code)) }) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = text(language, "Copy code", "कोड कॉपी करें"), tint = Blue)
                     }
@@ -689,7 +689,7 @@ private fun EntryCard(item: VaultItem, language: String, nowSeconds: Long, onDel
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (revealed) item.secret else "••••••••••••",
-                        color = Navy, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
+                        color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = { revealed = !revealed }) {
                         Icon(if (revealed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, contentDescription = text(language, "Reveal password", "पासवर्ड दिखाएँ"), tint = Muted)
@@ -720,7 +720,7 @@ private fun AddEntryDialog(language: String, onDismiss: () -> Unit, onSave: (Vau
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text(language, "Add to your vault", "वॉल्ट में जोड़ें"), color = Navy, fontWeight = FontWeight.Bold) },
+        title = { Text(text(language, "Add to your vault", "वॉल्ट में जोड़ें"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -730,7 +730,7 @@ private fun AddEntryDialog(language: String, onDismiss: () -> Unit, onSave: (Vau
                 OutlinedTextField(title, { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text(text(language, "Account / service name", "अकाउंट / सेवा का नाम")) }, singleLine = true)
                 if (kind == EntryKind.LOGIN) {
                     OutlinedTextField(username, { username = it }, modifier = Modifier.fillMaxWidth(), label = { Text(text(language, "Username or email", "यूज़रनेम या ईमेल")) }, singleLine = true)
-                    OutlinedTextField(website, { website = it }, modifier = Modifier.fillMaxWidth(), label = { Text(text(language, "Installed app package (for verified autofill)", "इंस्टॉल ऐप पैकेज (सत्यापित ऑटोफिल के लिए)")) }, singleLine = true)
+                    OutlinedTextField(website, { website = it }, modifier = Modifier.fillMaxWidth(), label = { Text(text(language, "App package (optional)", "ऐप पैकेज (वैकल्पिक)")) }, singleLine = true)
                 }
                 OutlinedTextField(
                     secret, { secret = it }, modifier = Modifier.fillMaxWidth(),
@@ -743,7 +743,7 @@ private fun AddEntryDialog(language: String, onDismiss: () -> Unit, onSave: (Vau
                     OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), label = { Text(text(language, "Secure note (optional)", "सुरक्षित नोट (वैकल्पिक)")) }, minLines = 2)
                     TextButton(onClick = { secret = generatePassword() }) { Text(text(language, "Generate strong password", "मज़बूत पासवर्ड बनाएँ")) }
                 } else {
-                    Text(text(language, "QR scanning and website autofill verification will be added later. Website entries are stored, but autofill currently requires a matching installed-app signing certificate.", "QR स्कैनिंग और वेबसाइट ऑटोफिल सत्यापन बाद में आएगा। वेबसाइट सेव होगी, लेकिन अभी ऑटोफिल के लिए इंस्टॉल ऐप का साइनिंग सर्टिफिकेट मैच होना ज़रूरी है।"), color = Muted, fontSize = 10.sp)
+                    Text(text(language, "QR scanning and website autofill verification will be added later. Website entries are stored, but autofill currently requires a matching installed-app signing certificate.", "QR स्कैनिंग और वेबसाइट ऑटोफिल सत्यापन बाद में आएगा। वेबसाइट सेव होगी, लेकिन अभी ऑटोफिल के लिए इंस्टॉल ऐप का साइनिंग सर्टिफिकेट मैच होना ज़रूरी है।"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                 }
                 if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), fontSize = 11.sp)
             }
@@ -762,7 +762,7 @@ private fun AddEntryDialog(language: String, onDismiss: () -> Unit, onSave: (Vau
             }) { Text(text(language, "Save securely", "सुरक्षित सेव करें")) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(text(language, "Cancel", "रद्द करें")) } },
-        containerColor = Color.White
+        containerColor = MaterialTheme.colorScheme.surface
     )
 }
 
@@ -791,13 +791,13 @@ private fun SettingsScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(title = { Text(text(language, "Settings", "सेटिंग्स"), color = Navy, fontWeight = FontWeight.Bold) })
+            TopAppBar(title = { Text(text(language, "Settings", "सेटिंग्स"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) })
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(17.dp)) {
-                    Text(text(language, "Security", "सुरक्षा"), color = Navy, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(text(language, "Security", "सुरक्षा"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Spacer(Modifier.height(6.dp))
                     Text(text(language, "Vault contents stay encrypted on this device. Autofill can show save prompts in apps and sites that expose compatible Android autofill fields.", "वॉल्ट का डेटा इसी डिवाइस पर एन्क्रिप्टेड रहता है। जिन apps और sites में Android Autofill fields उपलब्ध हैं, वहाँ save prompt मिल सकता है।"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     Spacer(Modifier.height(12.dp))
@@ -830,8 +830,8 @@ private fun SettingsScreen(
                     Icon(Icons.Outlined.Language, tint = Blue, contentDescription = null)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(text(language, "App language", "ऐप की भाषा"), color = Navy, fontWeight = FontWeight.Bold)
-                        Text(if (language == "en") "English" else "हिन्दी", color = Muted, fontSize = 11.sp)
+                        Text(text(language, "App language", "ऐप की भाषा"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                        Text(if (language == "en") "English" else "हिन्दी", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                     Text(text(language, "Change", "बदलें"), color = Blue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
