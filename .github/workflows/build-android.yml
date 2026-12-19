@@ -181,10 +181,9 @@ jobs:
 
       - name: Verify APK and prepare update metadata
         working-directory: \${{ runner.temp }}/newstally-source
-        env:
-          SOURCE_COMMIT: \${{ env.SOURCE_SHA }}
         run: |
           set -euo pipefail
+          SOURCE_COMMIT="$SOURCE_SHA"
           mkdir -p public/downloads public/apk
           cp android/app/build/outputs/apk/release/app-release.apk public/downloads/NewsTally.apk
           APK_SIZE="$(stat -c%s public/downloads/NewsTally.apk)"
