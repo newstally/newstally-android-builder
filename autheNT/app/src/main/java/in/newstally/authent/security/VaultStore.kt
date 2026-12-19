@@ -244,8 +244,11 @@ object VaultSession {
 
     @Synchronized
     fun isUnlocked(): Boolean {
-        val key = copyKey() ?: return false
-        Arrays.fill(key, 0)
+        if (sessionKey == null) return false
+        if (System.currentTimeMillis() - lastUseAt > SESSION_TIMEOUT_MS) {
+            clear()
+            return false
+        }
         return true
     }
 
