@@ -99,9 +99,9 @@ object CsvCredentialImporter {
         return result
     }
 
-    private val PASSWORD_HEADERS = setOf("password", "secret", "passwd")
-    private val USERNAME_HEADERS = setOf("username", "user", "login", "email", "emailaddress")
+    private val PASSWORD_HEADERS = setOf("password", "secret", "passwd", "loginpassword")
+    private val USERNAME_HEADERS = setOf("username", "user", "login", "loginusername", "email", "emailaddress", "accountname")
     private val NAME_HEADERS = setOf("name", "title", "account", "servicename")
-    private val URL_HEADERS = setOf("url", "website", "site", "hostname", "domain")
+    private val URL_HEADERS = setOf("url", "website", "site", "hostname", "domain", "loginuri", "uri")
     private val NOTES_HEADERS = setOf("note", "notes", "description")
 }
