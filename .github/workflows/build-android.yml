@@ -5,6 +5,7 @@
 # 2026-12-20: bound Search category scrolling to prevent nested horizontal-scroll infinite-width crashes.
 # 2026-12-20: unify calm light/dark colors, filled selected navigation icons, and the NewsTally wordmark app icon.
 # 2026-12-20: allow Firebase sign-in even when optional App Check token diagnostics are unavailable.
+# 2026-12-20: do not let Play Integrity provider setup failure suppress FirebaseApp/FirebaseAuth initialization.
 name: Build NewsTally APK (free public runner)
 
 on:
@@ -121,6 +122,8 @@ jobs:
           grep -Fq 'FIREBASE_ANDROID_APP_ID' "$GRADLE_FILE"
           grep -Fq 'PlayIntegrityAppCheckProviderFactory.getInstance()' "$FIREBASE_APP"
           grep -Fq 'BuildConfig.FIREBASE_ANDROID_APP_ID' "$FIREBASE_APP"
+          grep -Fq 'return firebaseApp' "$FIREBASE_APP"
+          grep -Fq 'Firebase Authentication is still available.' "$FIREBASE_APP"
           if grep -Fq ':web:' "$FIREBASE_APP"; then
             echo "::error::The Android app must not initialize Firebase with a web App ID."
             exit 1
