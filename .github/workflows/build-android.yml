@@ -179,6 +179,66 @@ jobs:
           fi
           echo "Verified transparent black/blue wordmark, original circular launcher and splash, compact animated nav, and full NewsTally article reader actions."
 
+      - name: Verify product upgrades and live Search API contract
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          MODELS="app/src/main/java/in/newstally/app/data/NewsTallyModels.kt"
+          REPOSITORY="app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt"
+          SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
+          SYNC="app/src/main/java/in/newstally/app/sync/NativeLibrarySync.kt"
+          DISCOVERY="app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt"
+          WIDGETS="app/src/main/java/in/newstally/app/widgets/NewsTallyWidgets.kt"
+          grep -Fq "repository.trendingSearches" "$APP_UI"
+          grep -Fq "repository.search(clean, offset = 0, limit = 50)" "$APP_UI"
+          grep -Fq "nextOffset" "$APP_UI"
+          grep -Fq "SearchResultsPage" "$MODELS"
+          grep -Fq "fun search(query: String, offset: Int = 0" "$REPOSITORY"
+          grep -Fq "NativeTopicPreferencesScreen" "$DISCOVERY"
+          grep -Fq "followedTopics" "$SETTINGS"
+          grep -Fq "snapshotFlow" "$APP_UI"
+          grep -Fq "repository.liveNews(category = selectedCategory, cursor = cursor)" "$APP_UI"
+          grep -Fq "repository.articleDetails(id, isLiveNews = selected?.isLiveNews == true)" "$APP_UI"
+          grep -Fq "TextToSpeech" "$APP_UI"
+          grep -Fq "NativeSettingsStore.cachedArticle" "$APP_UI"
+          grep -Fq "NativeSettingsStore.readerProgress" "$APP_UI"
+          grep -Fq "NativeLibrarySync.start" "$APP_UI"
+          grep -Fq "FirebaseFirestore" "$SYNC"
+          grep -Fq "collection(\"users\")" "$SYNC"
+          grep -Fq "SubcomposeAsyncImage" "$APP_UI"
+          grep -Fq "ColorProvider(Color(0xFFF6F8FC), Color(0xFF171E2D))" "$WIDGETS"
+          grep -Fq \"article:\" "$WIDGETS"
+          python3 - <<\x27PY\x27
+          from pathlib import Path
+          p = Path("app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt")
+          source = p.read_text()
+          start = source.index("private fun SearchScreen(")
+          end = source.index("private fun LiveScreen(", start)
+          search = source[start:end]
+          assert "BrandHeader(" not in search, "Search must stay headerless"
+          assert "NewsTally AI Overview" in search and "Stories" in search
+          print("Verified headerless Search, AI/stories results, For You topics, cursor feeds, Live routing, offline reader, Firestore library sync and adaptive widgets.")
+          PY
+
+      - name: Smoke-test deployed NewsTally search pagination API
+        run: |
+          set -euo pipefail
+          node --input-type=module <<\x27NODE\x27
+          const base = "https://newstally-api.newstallyofficial.workers.dev";
+          const headers = { "Origin": "https://newstally.in", "Accept": "application/json" };
+          const response = await fetch(`${base}/search?q=India&limit=3&offset=0`, { headers });
+          if (!response.ok) throw new Error(`Search API returned ${response.status}`);
+          const page = await response.json();
+          if (!Array.isArray(page.items) || typeof page.hasMore !== "boolean") throw new Error("Search API pagination schema is invalid");
+          if (page.nextOffset !== null && !Number.isInteger(page.nextOffset)) throw new Error("Search API nextOffset is invalid");
+          if (page.hasMore && page.nextOffset !== 3) throw new Error("Search API offset did not advance by the requested limit");
+          const trendingResponse = await fetch(`${base}/analytics/trending?window=7d&limit=5`, { headers });
+          if (!trendingResponse.ok) throw new Error(`Trending API returned ${trendingResponse.status}`);
+          const trending = await trendingResponse.json();
+          if (!Array.isArray(trending.searches)) throw new Error("Trending search analytics payload is missing searches[]");
+          console.log(`Search API: ${page.items.length} first-page results; hasMore=${page.hasMore}; trending queries=${trending.searches.length}`);
+          NODE
       - name: Read current public release metadata from private main
         env:
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
