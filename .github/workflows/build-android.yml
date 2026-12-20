@@ -12,6 +12,7 @@
 # 2026-12-20: fix ML Kit DownloadConditions import, Profile language OutlinedButton import, and translated Latest News widget footer labels.
 # 2026-12-20: perform fresh rural geocoding after first render so language detection never holds the splash screen open.
 # 2026-12-20: publish Android 17 API 37 in the site update metadata.
+# 2026-12-20: capture detailed Gradle diagnostics for native Android compile/test failures.
 name: Build NewsTally APK (free public runner)
 
 on:
@@ -524,7 +525,24 @@ jobs:
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
           set -euo pipefail
-          gradle --no-daemon --stacktrace :app:testDebugUnitTest
+          set +e
+          gradle --no-daemon --stacktrace --console=plain :app:testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/newstally-gradle-test.log"
+          GRADLE_STATUS=${PIPESTATUS[0]}
+          set -e
+          if [ "$GRADLE_STATUS" -ne 0 ]; then
+            echo "::error::Android Kotlin compilation or unit tests failed. Last diagnostic lines:"
+            tail -n 220 "$RUNNER_TEMP/newstally-gradle-test.log"
+            exit "$GRADLE_STATUS"
+          fi
+
+      - name: Preserve Gradle test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: newstally-android-gradle-test-diagnostics
+          path: ${{ runner.temp }}/newstally-gradle-test.log
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Require registered Firebase Android App ID for release
         run: |
