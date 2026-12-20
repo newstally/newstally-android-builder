@@ -141,6 +141,44 @@ jobs:
           grep -Fq 'optJSONArray("articles")' "$MODELS"
           echo "Verified topic-led search, keyboard search, AI sources, richer NewsTally result parsing and Play Integrity diagnostics."
 
+      - name: Verify NewsTally branding, compact navigation and full article reader
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          DISCOVERY_UI="app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt"
+          WORDMARK="app/src/main/java/in/newstally/app/ui/NewsTallyWordmark.kt"
+          MODELS="app/src/main/java/in/newstally/app/data/NewsTallyModels.kt"
+          REPOSITORY="app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt"
+          LAUNCHER="app/src/main/res/drawable/nt_launcher_icon.xml"
+          SPLASH_THEME="app/src/main/res/values/themes.xml"
+          grep -Fq 'append("News")' "$WORDMARK"
+          grep -Fq 'append("Tally")' "$WORDMARK"
+          grep -Fq 'colorScheme.onSurface' "$WORDMARK"
+          grep -Fq 'colorScheme.secondary' "$WORDMARK"
+          grep -Fq 'CompactBottomNavigation' "$APP_UI"
+          grep -Fq 'HomeCategoryTab' "$APP_UI"
+          grep -Fq 'animateFloatAsState' "$APP_UI"
+          grep -Fq 'ModalDrawerSheet(modifier = Modifier.width(280.dp))' "$APP_UI"
+          grep -Fq 'NewsTallyWordmark' "$DISCOVERY_UI"
+          grep -Fq '@drawable/nt_splash_icon' "$LAUNCHER"
+          grep -Fq 'windowSplashScreenAnimatedIcon' "$SPLASH_THEME"
+          grep -Fq '@drawable/nt_splash_icon' "$SPLASH_THEME"
+          grep -Fq 'data class ArticleSourceLink' "$MODELS"
+          grep -Fq 'data class NewsArticleDetails' "$MODELS"
+          grep -Fq 'articleDetails(id)' "$REPOSITORY"
+          grep -Fq 'val relatedArray = payload.optJSONArray("related")' "$REPOSITORY"
+          grep -Fq 'ArticleBodyContent(bodyText)' "$APP_UI"
+          grep -Fq 'SOURCES & REFERENCES' "$APP_UI"
+          grep -Fq 'fun shareStory(item: NewsArticle)' "$APP_UI"
+          grep -Fq 'fun copyStoryLink(item: NewsArticle)' "$APP_UI"
+          grep -Fq 'fun openStoryOnWeb(item: NewsArticle)' "$APP_UI"
+          if grep -R -Fq 'R.drawable.newstally_wordmark' app/src/main/java; then
+            echo "::error::The white-background bitmap wordmark is still referenced by Android UI source."
+            exit 1
+          fi
+          echo "Verified transparent black/blue wordmark, original circular launcher and splash, compact animated nav, and full NewsTally article reader actions."
+
       - name: Read current public release metadata from private main
         env:
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
