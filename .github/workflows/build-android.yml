@@ -11,6 +11,7 @@
 # 2026-12-20: support the seven most-spoken Indian languages with local ML Kit translation and rural Hinglish defaults; remove the second red splash and duplicate feed refresh row.
 # 2026-12-20: fix ML Kit DownloadConditions import, Profile language OutlinedButton import, and translated Latest News widget footer labels.
 # 2026-12-20: perform fresh rural geocoding after first render so language detection never holds the splash screen open.
+# 2026-12-20: publish Android 17 API 37 in the site update metadata.
 name: Build NewsTally APK (free public runner)
 
 on:
@@ -627,7 +628,7 @@ jobs:
             version: process.env.APP_VERSION_NAME,
             versionCode: Number(process.env.APP_VERSION_CODE),
             minAndroid: '7.0 (API 24)',
-            targetAndroid: '16 (API 36)',
+            targetAndroid: '17 (API 37)',
             builtAt: new Date().toISOString(),
             sourceCommit: process.env.SOURCE_SHA,
             fileName: 'NewsTally.apk',
