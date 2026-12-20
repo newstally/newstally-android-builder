@@ -218,6 +218,8 @@ jobs:
           grep -Fq 'NativeSettingsStore.widgetArticleCount' "$WIDGETS"
           grep -Fq 'fun setWidgetArticleCount(context: Context, count: Int)' "$SETTINGS"
           grep -Fq 'NewsTallyLatestWidget().updateAll(appContext)' "$WIDGET_SETTINGS"
+          grep -Fq 'import androidx.glance.appwidget.updateAll' "$WIDGET_SETTINGS"
+          grep -Fq 'onClick = { onSelect(label) }' "$APP_UI"
           grep -Fq 'searchFocusRequester.requestFocus()' "$APP_UI"
           grep -Fq 'BasicTextField(' "$APP_UI"
           grep -Fq 'background = Color.White' "$THEME"
