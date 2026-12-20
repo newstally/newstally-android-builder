@@ -14,6 +14,7 @@
 # 2026-12-20: publish Android 17 API 37 in the site update metadata.
 # 2026-12-20: capture detailed Gradle diagnostics for native Android compile/test failures.
 # 2026-12-20: fix For You AI-search imports, trending topic typing and bounded set history before release.
+# 2026-12-20: route tapped FCM alerts to the native Notifications inbox.
 name: Build NewsTally APK (free public runner)
 
 on:
