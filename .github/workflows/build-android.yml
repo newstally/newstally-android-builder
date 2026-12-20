@@ -109,6 +109,21 @@ jobs:
           grep -Fq 'androidx.work.impl.WorkDatabase_Impl' "$PROGUARD"
           echo "Verified deferred AndroidX Startup initialization, one-time WorkDatabase recovery, and R8 keep rule."
 
+      - name: Verify Android Firebase App Check wiring
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          GRADLE_FILE="app/build.gradle.kts"
+          FIREBASE_APP="app/src/main/java/in/newstally/app/NewsTallyApplication.kt"
+          grep -Fq 'FIREBASE_ANDROID_APP_ID' "$GRADLE_FILE"
+          grep -Fq 'PlayIntegrityAppCheckProviderFactory.getInstance()' "$FIREBASE_APP"
+          grep -Fq 'BuildConfig.FIREBASE_ANDROID_APP_ID' "$FIREBASE_APP"
+          if grep -Fq ':web:' "$FIREBASE_APP"; then
+            echo "::error::The Android app must not initialize Firebase with a web App ID."
+            exit 1
+          fi
+          echo "Verified Android Firebase App ID injection and Play Integrity provider wiring."
+
       - name: Read current public release metadata from private main
         env:
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
@@ -157,8 +172,14 @@ jobs:
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         env:
           REQUESTED_VERSION_NAME: ${{ inputs.version_name }}
+          FIREBASE_ANDROID_APP_ID: ${{ secrets.FIREBASE_ANDROID_APP_ID }}
         run: |
           set -euo pipefail
+          if [[ ! "${FIREBASE_ANDROID_APP_ID:-}" =~ ^1:[0-9]+:android:[a-fA-F0-9]+$ ]]; then
+            echo "::error::FIREBASE_ANDROID_APP_ID is missing or invalid. Add the Android Firebase App ID for package in.newstally.app as a repository Actions secret."
+            exit 1
+          fi
+          echo "FIREBASE_ANDROID_APP_ID=$FIREBASE_ANDROID_APP_ID" >> "$GITHUB_ENV"
           NEXT_VERSION="$(node - "$RUNNER_TEMP/previous-newstally-release.json" "${REQUESTED_VERSION_NAME:-}" <<'NODE'
           const fs = require('fs')
           const metadata = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
