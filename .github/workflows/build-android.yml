@@ -276,7 +276,7 @@ jobs:
             timeout 120s adb install "$PREVIOUS_APK"
             adb logcat -c
             set +e
-            adb shell am start -W -n in.newstally.app/.MainActivity > "$OUT_DIR/previous-launch.txt" 2>&1
+            timeout 45s adb shell am start -n in.newstally.app/.MainActivity > "$OUT_DIR/previous-launch.txt" 2>&1
             PREVIOUS_START_RC=$?
             set -e
             sleep 12
