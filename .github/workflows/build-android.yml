@@ -190,6 +190,8 @@ jobs:
           SYNC="app/src/main/java/in/newstally/app/sync/NativeLibrarySync.kt"
           DISCOVERY="app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt"
           WIDGETS="app/src/main/java/in/newstally/app/widgets/NewsTallyWidgets.kt"
+          WIDGET_SETTINGS="app/src/main/java/in/newstally/app/ui/NativeWidgetSettingsScreen.kt"
+          THEME="app/src/main/java/in/newstally/app/ui/NewsTallyTheme.kt"
           grep -Fq "repository.trendingSearches" "$APP_UI"
           grep -Fq "repository.search(clean, offset = 0, limit = 50)" "$APP_UI"
           grep -Fq "nextOffset" "$APP_UI"
@@ -209,9 +211,19 @@ jobs:
           grep -Fq "SubcomposeAsyncImage" "$APP_UI"
           grep -Fq 'ColorProvider(R.color.nt_widget_background)' "$WIDGETS"
           grep -Fq 'ColorProvider(R.color.nt_widget_ink)' "$WIDGETS"
-          grep -Fq '#F6F8FC' app/src/main/res/values/widget_colors.xml
-          grep -Fq '#171E2D' app/src/main/res/values-night/widget_colors.xml
+          grep -Fq '#FFFFFF' app/src/main/res/values/widget_colors.xml
+          grep -Fq '#000000' app/src/main/res/values-night/widget_colors.xml
           grep -Fq 'article:' "$WIDGETS"
+          grep -Fq 'actionRunCallback<RefreshLatestWidgetAction>()' "$WIDGETS"
+          grep -Fq 'NativeSettingsStore.widgetArticleCount' "$WIDGETS"
+          grep -Fq 'NativeSettingsStore.setWidgetArticleCount' "$SETTINGS"
+          grep -Fq 'NewsTallyLatestWidget().updateAll(appContext)' "$WIDGET_SETTINGS"
+          grep -Fq 'searchFocusRequester.requestFocus()' "$APP_UI"
+          grep -Fq 'BasicTextField(' "$APP_UI"
+          grep -Fq 'background = Color.White' "$THEME"
+          grep -Fq 'background = Color.Black' "$THEME"
+          grep -Fq 'fun NativeCategoryTabs(' "$APP_UI"
+          grep -Fq 'NativeWidgetSettingsScreen(activity.applicationContext)' "$APP_UI"
           python3 - <<'PY'
           from pathlib import Path
           p = Path("app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt")
