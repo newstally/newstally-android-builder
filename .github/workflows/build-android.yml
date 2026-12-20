@@ -7,6 +7,7 @@
 # 2026-12-20: allow Firebase sign-in even when optional App Check token diagnostics are unavailable.
 # 2026-12-20: do not let Play Integrity provider setup failure suppress FirebaseApp/FirebaseAuth initialization.
 # 2026-12-20: support the seven most-spoken Indian languages with local ML Kit translation and rural Hinglish defaults; remove the second red splash and duplicate feed refresh row.
+# 2026-12-20: fix ML Kit DownloadConditions import, Profile language OutlinedButton import, and translated Latest News widget footer labels.
 name: Build NewsTally APK (free public runner)
 
 on:
@@ -214,6 +215,10 @@ jobs:
           grep -Fq 'fun effectiveCode(preference: String, ruralSettlement: Boolean)' "$LANGUAGE"
           grep -Fq 'isLikelyRuralSettlement()' "$LANGUAGE"
           grep -Fq 'requireWifi()' "$LANGUAGE"
+          grep -Fq 'import com.google.mlkit.common.model.DownloadConditions' "$LANGUAGE"
+          grep -Fq 'OutlinedButton(onClick = { languageMenuOpen = true })' "$APP_UI"
+          grep -Fq 'val viewMoreLabel = languageManager.translate' "$WIDGETS"
+          grep -Fq 'val refreshLabel = languageManager.translate' "$WIDGETS"
           grep -Fq 'Devanagari-Latin; Latin-ASCII' "$LANGUAGE"
           grep -Fq 'fun NTText(' "$TEXT"
           grep -Fq 'LocalNewsTallyLanguageCode provides languageCode' "$APP_UI"
