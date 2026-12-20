@@ -177,7 +177,7 @@ jobs:
           grep -Fq '@drawable/nt_splash_brand' "$LAUNCHER"
           grep -Fq 'windowSplashScreenAnimatedIcon' "$SPLASH_THEME"
           grep -Fq '@drawable/nt_splash_brand' "$SPLASH_THEME"
-          grep -Fq '@monochrome' app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          grep -Fq 'nt_launcher_monochrome' app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
           grep -Fq '@mipmap/ic_launcher' app/src/main/AndroidManifest.xml
           test -s app/src/main/res/drawable-nodpi/nt_splash_brand.webp
           grep -Fq 'data class ArticleSourceLink' "$MODELS"
