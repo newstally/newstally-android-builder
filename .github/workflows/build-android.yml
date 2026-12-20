@@ -208,8 +208,8 @@ jobs:
           grep -Fq "collection(\"users\")" "$SYNC"
           grep -Fq "SubcomposeAsyncImage" "$APP_UI"
           grep -Fq "ColorProvider(Color(0xFFF6F8FC), Color(0xFF171E2D))" "$WIDGETS"
-                    grep -Fq 'article:' "$WIDGETS"
-                    python3 - <<'PY'
+          grep -Fq 'article:' "$WIDGETS"
+          python3 - <<'PY'
           from pathlib import Path
           p = Path("app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt")
           source = p.read_text()
@@ -224,7 +224,7 @@ jobs:
       - name: Smoke-test deployed NewsTally search pagination API
         run: |
           set -euo pipefail
-                    node --input-type=module <<'NODE'
+          node --input-type=module <<'NODE'
           const base = "https://newstally-api.newstallyofficial.workers.dev";
           const headers = { "Origin": "https://newstally.in", "Accept": "application/json" };
           const response = await fetch(`${base}/search?q=India&limit=3&offset=0`, { headers });
