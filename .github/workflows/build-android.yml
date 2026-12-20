@@ -254,6 +254,83 @@ jobs:
           echo "SIGNING_CERT_SHA1=$SIGNING_CERT_SHA1" >> "$GITHUB_ENV"
           echo "Verified signed NewsTally APK: $APK_SIZE bytes; SHA-256 $APK_SHA; persistent signing identity preserved."
 
+      - name: Prepare single-shell release emulator test script
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          cat > /tmp/newstally-emulator-test.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          OUT_DIR="/tmp/newstally-emulator-test"
+          mkdir -p "$OUT_DIR"
+          PREVIOUS_APK="$OUT_DIR/previous-2.0.2.apk"
+          NEW_APK="$PWD/app/build/outputs/apk/release/app-release.apk"
+
+          curl --connect-timeout 30 --max-time 120 --retry 2 -fsSL "https://github.com/newstally/newstally-android-builder/releases/download/newstally-android-v2.0.2/NewsTally.apk" -o "$PREVIOUS_APK"
+          test -s "$PREVIOUS_APK"
+          test -s "$NEW_APK"
+          timeout 120s adb wait-for-device
+          timeout 120s adb install "$PREVIOUS_APK"
+
+          # Capture the old version's launch as a comparison, but allow the
+          # test to continue if the baseline itself fails on this emulator.
+          adb logcat -c
+          set +e
+          timeout 45s adb shell am start -n in.newstally.app/.MainActivity > "$OUT_DIR/previous-launch.txt" 2>&1
+          PREVIOUS_START_RC=$?
+          set -e
+          sleep 12
+          adb logcat -d -v threadtime > "$OUT_DIR/previous-logcat.txt"
+          adb exec-out screencap -p > "$OUT_DIR/previous-screen.png" || true
+          PREVIOUS_PID="$(adb shell pidof in.newstally.app | tr -d '\\r' || true)"
+          if [ "$PREVIOUS_START_RC" -eq 0 ] && [ -n "$PREVIOUS_PID" ] && ! grep -A 6 "FATAL EXCEPTION" "$OUT_DIR/previous-logcat.txt" | grep -Fq "Process: in.newstally.app"; then
+            echo "Previous release 2.0.2 launched on Android API 36."
+          else
+            echo "::warning::Previous release 2.0.2 failed emulator startup; retaining its crash log for comparison."
+          fi
+
+          # Upgrade in place, preserving the package data from the previous
+          # installation and then verify that MainActivity remains foreground.
+          timeout 120s adb install -r "$NEW_APK"
+          adb shell am force-stop in.newstally.app
+          adb logcat -c
+          timeout 90s adb shell am start -W -n in.newstally.app/.MainActivity > "$OUT_DIR/new-launch.txt" 2>&1
+          sleep 18
+          adb logcat -d -v threadtime > "$OUT_DIR/new-logcat.txt"
+          adb exec-out screencap -p > "$OUT_DIR/new-screen.png"
+          NEW_PID="$(adb shell pidof in.newstally.app | tr -d '\\r' || true)"
+          if [ -z "$NEW_PID" ]; then
+            echo "::error::Updated NewsTally app process is not alive after launch."
+            cat "$OUT_DIR/new-launch.txt"
+            tail -n 240 "$OUT_DIR/new-logcat.txt"
+            exit 1
+          fi
+          if grep -A 8 "FATAL EXCEPTION" "$OUT_DIR/new-logcat.txt" | grep -Fq "Process: in.newstally.app"; then
+            echo "::error::Updated NewsTally app crashed on Android API 36."
+            grep -A 30 -B 4 "FATAL EXCEPTION" "$OUT_DIR/new-logcat.txt" || true
+            exit 1
+          fi
+          if ! timeout 30s adb shell dumpsys activity activities | grep -Fq "in.newstally.app/.MainActivity"; then
+            echo "::error::NewsTally MainActivity is not present in the emulator activity stack."
+            cat "$OUT_DIR/new-launch.txt"
+            tail -n 160 "$OUT_DIR/new-logcat.txt"
+            exit 1
+          fi
+
+          adb shell am force-stop in.newstally.app
+          timeout 60s adb shell am start -W -n in.newstally.app/.MainActivity > "$OUT_DIR/relaunch.txt" 2>&1
+          sleep 8
+          RELAUNCH_PID="$(adb shell pidof in.newstally.app | tr -d '\\r' || true)"
+          if [ -z "$RELAUNCH_PID" ]; then
+            echo "::error::NewsTally crashed on its second launch."
+            adb logcat -d -v threadtime | tail -n 240
+            exit 1
+          fi
+          echo "PASS: upgraded install and second cold launch both stayed alive on Android API 36."
+          adb logcat -d -v threadtime > "$OUT_DIR/final-logcat.txt"
+          adb exec-out screencap -p > "$OUT_DIR/final-screen.png"
+          EOF
+          chmod +x /tmp/newstally-emulator-test.sh
+
       - name: Install previous release and launch it on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -267,70 +344,8 @@ jobs:
           disable-animations: true
           disable-spellchecker: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            set -euo pipefail
-            OUT_DIR="/tmp/newstally-emulator-test"
-            mkdir -p "$OUT_DIR"
-            PREVIOUS_APK="$OUT_DIR/previous-2.0.2.apk"
-            curl --connect-timeout 30 --max-time 120 --retry 2 -fsSL "https://github.com/newstally/newstally-android-builder/releases/download/newstally-android-v2.0.2/NewsTally.apk" -o "$PREVIOUS_APK"
-            test -s "$PREVIOUS_APK"
-            timeout 120s adb wait-for-device
-            timeout 120s adb install "$PREVIOUS_APK"
-            adb logcat -c
-            set +e
-            timeout 45s adb shell am start -n in.newstally.app/.MainActivity > "$OUT_DIR/previous-launch.txt" 2>&1
-            PREVIOUS_START_RC=$?
-            set -e
-            sleep 12
-            adb logcat -d -v threadtime > "$OUT_DIR/previous-logcat.txt"
-            adb exec-out screencap -p > "$OUT_DIR/previous-screen.png" || true
-            PREVIOUS_PID="$(adb shell pidof in.newstally.app | tr -d '\r' || true)"
-            if [ "$PREVIOUS_START_RC" -eq 0 ] && [ -n "$PREVIOUS_PID" ] && ! grep -A 6 "FATAL EXCEPTION" "$OUT_DIR/previous-logcat.txt" | grep -Fq "Process: in.newstally.app"; then
-              echo "Previous release 2.0.2 launched on Android API 36."
-            else
-              echo "::warning::Previous release 2.0.2 failed emulator startup; retaining its crash log for comparison."
-            fi
-
-            NEW_APK="app/build/outputs/apk/release/app-release.apk"
-            test -s "$NEW_APK"
-            timeout 120s adb install -r "$NEW_APK"
-            adb shell am force-stop in.newstally.app
-            adb logcat -c
-            timeout 90s adb shell am start -W -n in.newstally.app/.MainActivity > "$OUT_DIR/new-launch.txt" 2>&1
-            sleep 18
-            adb logcat -d -v threadtime > "$OUT_DIR/new-logcat.txt"
-            adb exec-out screencap -p > "$OUT_DIR/new-screen.png"
-            NEW_PID="$(adb shell pidof in.newstally.app | tr -d '\r' || true)"
-            if [ -z "$NEW_PID" ]; then
-              echo "::error::Updated NewsTally app process is not alive after launch."
-              cat "$OUT_DIR/new-launch.txt"
-              tail -n 240 "$OUT_DIR/new-logcat.txt"
-              exit 1
-            fi
-            if grep -A 8 "FATAL EXCEPTION" "$OUT_DIR/new-logcat.txt" | grep -Fq "Process: in.newstally.app"; then
-              echo "::error::Updated NewsTally app crashed on Android API 36."
-              grep -A 30 -B 4 "FATAL EXCEPTION" "$OUT_DIR/new-logcat.txt" || true
-              exit 1
-            fi
-            if ! timeout 30s adb shell dumpsys activity activities | grep -Fq "in.newstally.app/.MainActivity"; then
-              echo "::error::NewsTally MainActivity is not present in the emulator activity stack."
-              cat "$OUT_DIR/new-launch.txt"
-              tail -n 160 "$OUT_DIR/new-logcat.txt"
-              exit 1
-            fi
-
-            adb shell am force-stop in.newstally.app
-            timeout 60s adb shell am start -W -n in.newstally.app/.MainActivity > "$OUT_DIR/relaunch.txt" 2>&1
-            sleep 8
-            RELAUNCH_PID="$(adb shell pidof in.newstally.app | tr -d '\r' || true)"
-            if [ -z "$RELAUNCH_PID" ]; then
-              echo "::error::NewsTally crashed on its second launch."
-              adb logcat -d -v threadtime | tail -n 240
-              exit 1
-            fi
-            echo "PASS: upgraded install and second cold launch both stayed alive on Android API 36."
-            adb logcat -d -v threadtime > "$OUT_DIR/final-logcat.txt"
-            adb exec-out screencap -p > "$OUT_DIR/final-screen.png"
+          working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+          script: bash /tmp/newstally-emulator-test.sh
 
       - name: Upload Android emulator screenshots and crash logs
         if: always()
