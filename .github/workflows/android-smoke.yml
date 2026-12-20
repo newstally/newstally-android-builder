@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: newstally-android-smoke
+  cancel-in-progress: true
+
 jobs:
   android-smoke:
     name: Build and launch NewsTally on Android emulator
