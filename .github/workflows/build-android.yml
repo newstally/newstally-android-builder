@@ -1,5 +1,5 @@
 # Native app source is fetched from newstallyv1/native-android-kotlin-migration.
-# 2026-12-20: build also includes deferred Firebase startup isolation.
+# 2026-12-20: build includes isolated CrashActivity, report capture and original launcher asset.
 name: Build NewsTally APK (free public runner)
 
 on:
