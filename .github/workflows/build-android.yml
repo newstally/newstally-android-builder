@@ -258,20 +258,22 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_2
+          emulator-boot-timeout: 900
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-spellchecker: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             set -euo pipefail
             OUT_DIR="$RUNNER_TEMP/newstally-emulator-test"
             mkdir -p "$OUT_DIR"
             PREVIOUS_APK="$OUT_DIR/previous-2.0.2.apk"
-            curl -fsSL "https://github.com/newstally/newstally-android-builder/releases/download/newstally-android-v2.0.2/NewsTally.apk" -o "$PREVIOUS_APK"
+            curl --connect-timeout 30 --max-time 120 --retry 2 -fsSL "https://github.com/newstally/newstally-android-builder/releases/download/newstally-android-v2.0.2/NewsTally.apk" -o "$PREVIOUS_APK"
             test -s "$PREVIOUS_APK"
-            adb wait-for-device
-            adb install "$PREVIOUS_APK"
+            timeout 120s adb wait-for-device
+            timeout 120s adb install "$PREVIOUS_APK"
             adb logcat -c
             set +e
             adb shell am start -W -n in.newstally.app/.MainActivity > "$OUT_DIR/previous-launch.txt" 2>&1
@@ -289,10 +291,10 @@ jobs:
 
             NEW_APK="app/build/outputs/apk/release/app-release.apk"
             test -s "$NEW_APK"
-            adb install -r "$NEW_APK"
+            timeout 120s adb install -r "$NEW_APK"
             adb shell am force-stop in.newstally.app
             adb logcat -c
-            adb shell am start -W -n in.newstally.app/.MainActivity > "$OUT_DIR/new-launch.txt" 2>&1
+            timeout 90s adb shell am start -W -n in.newstally.app/.MainActivity > "$OUT_DIR/new-launch.txt" 2>&1
             sleep 18
             adb logcat -d -v threadtime > "$OUT_DIR/new-logcat.txt"
             adb exec-out screencap -p > "$OUT_DIR/new-screen.png"
@@ -308,7 +310,7 @@ jobs:
               grep -A 30 -B 4 "FATAL EXCEPTION" "$OUT_DIR/new-logcat.txt" || true
               exit 1
             fi
-            if ! adb shell dumpsys activity activities | grep -Fq "in.newstally.app/.MainActivity"; then
+            if ! timeout 30s adb shell dumpsys activity activities | grep -Fq "in.newstally.app/.MainActivity"; then
               echo "::error::NewsTally MainActivity is not present in the emulator activity stack."
               cat "$OUT_DIR/new-launch.txt"
               tail -n 160 "$OUT_DIR/new-logcat.txt"
@@ -316,7 +318,7 @@ jobs:
             fi
 
             adb shell am force-stop in.newstally.app
-            adb shell am start -W -n in.newstally.app/.MainActivity > "$OUT_DIR/relaunch.txt" 2>&1
+            timeout 60s adb shell am start -W -n in.newstally.app/.MainActivity > "$OUT_DIR/relaunch.txt" 2>&1
             sleep 8
             RELAUNCH_PID="$(adb shell pidof in.newstally.app | tr -d '\r' || true)"
             if [ -z "$RELAUNCH_PID" ]; then
