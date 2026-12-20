@@ -174,9 +174,12 @@ jobs:
           grep -Fq 'Icons.Outlined.Home' "$APP_UI"
           grep -Fq 'unselectedIcon' "$APP_UI"
           grep -Fq 'NewsTallyWordmark' "$DISCOVERY_UI"
-          grep -Fq '@drawable/ic_launcher' "$LAUNCHER"
+          grep -Fq '@drawable/nt_splash_brand' "$LAUNCHER"
           grep -Fq 'windowSplashScreenAnimatedIcon' "$SPLASH_THEME"
-          grep -Fq '@drawable/ic_launcher' "$SPLASH_THEME"
+          grep -Fq '@drawable/nt_splash_brand' "$SPLASH_THEME"
+          grep -Fq '@monochrome' app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          grep -Fq '@mipmap/ic_launcher' app/src/main/AndroidManifest.xml
+          test -s app/src/main/res/drawable-nodpi/nt_splash_brand.webp
           grep -Fq 'data class ArticleSourceLink' "$MODELS"
           grep -Fq 'data class NewsArticleDetails' "$MODELS"
           grep -Fq 'articleDetails(id)' "$REPOSITORY"
@@ -215,7 +218,12 @@ jobs:
           grep -Fq 'NewsTallyLanguageOption("hinglish", "Hinglish"' "$LANGUAGE"
           grep -Fq 'fun effectiveCode(preference: String, ruralSettlement: Boolean)' "$LANGUAGE"
           grep -Fq 'isLikelyRuralSettlement()' "$LANGUAGE"
-          grep -Fq 'requireWifi()' "$LANGUAGE"
+          grep -Fq 'DownloadConditions.Builder().build()' "$LANGUAGE"
+          if grep -Fq 'requireWifi()' "$LANGUAGE"; then
+            echo "::error::Language model download must also allow mobile data."
+            exit 1
+          fi
+          grep -Fq 'Wi-Fi or mobile data' "$APP_UI"
           grep -Fq 'import com.google.mlkit.common.model.DownloadConditions' "$LANGUAGE"
           grep -Fq 'OutlinedButton(onClick = { languageMenuOpen = true })' "$APP_UI"
           grep -Fq 'val viewMoreLabel = languageManager.translate' "$WIDGETS"
@@ -241,7 +249,55 @@ jobs:
             echo "::error::The duplicated NewsTally Home/category heading or adjacent refresh control is still present."
             exit 1
           fi
-          echo "Verified Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Urdu and Hinglish; on-device translation, Wi-Fi model download, rural locale defaults, translated widgets/read-aloud, single wordmark splash and clean category feed."
+          echo "Verified Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Urdu and Hinglish; on-device translation over Wi-Fi/mobile data, rural locale defaults, translated widgets/read-aloud, full square splash logo and clean category feed."
+
+      - name: Verify website-matched For You logic and Android 17 graphics
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          FOR_YOU="app/src/main/java/in/newstally/app/ui/NativeForYouScreen.kt"
+          INTELLIGENCE="app/src/main/java/in/newstally/app/data/NativeForYouIntelligence.kt"
+          SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
+          LIBRARY_SYNC="app/src/main/java/in/newstally/app/sync/NativeLibrarySync.kt"
+          TESTS="app/src/test/java/in/newstally/app/data/NativeForYouIntelligenceTest.kt"
+          MANIFEST="app/src/main/AndroidManifest.xml"
+          GRADLE_FILE="app/build.gradle.kts"
+          grep -Fq 'targetSdk = 37' "$GRADLE_FILE"
+          grep -Fq 'compileSdk = 37' "$GRADLE_FILE"
+          grep -Fq 'android:resizeableActivity="true"' "$MANIFEST"
+          grep -Fq 'android:enableOnBackInvokedCallback="true"' "$MANIFEST"
+          grep -Fq 'android:icon="@mipmap/ic_launcher"' "$MANIFEST"
+          grep -Fq 'android:roundIcon="@mipmap/ic_launcher_round"' "$MANIFEST"
+          grep -Fq 'windowSplashScreenAnimatedIcon' app/src/main/res/values/themes.xml
+          grep -Fq '@drawable/nt_splash_brand' app/src/main/res/values/themes.xml
+          grep -Fq 'android:statusBarColor">@android:color/transparent' app/src/main/res/values/themes.xml
+          grep -Fq 'android:navigationBarColor">@android:color/transparent' app/src/main/res/values/themes.xml
+          grep -Fq 'nt_launcher_monochrome' app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          grep -Fq 'NewsTallyWordmark(fontSize = 34.sp)' "$APP_UI"
+          grep -Fq 'android.graphics.Color.TRANSPARENT' "$APP_UI"
+          grep -Fq 'rankForYouStories(' "$INTELLIGENCE"
+          grep -Fq 'buildStoryClusters(' "$INTELLIGENCE"
+          grep -Fq 'buildTrendingTopics(' "$INTELLIGENCE"
+          grep -Fq 'hiddenStories' "$INTELLIGENCE"
+          grep -Fq 'personalizationPaused' "$INTELLIGENCE"
+          grep -Fq 'Continue reading' "$FOR_YOU"
+          grep -Fq 'More like this' "$FOR_YOU"
+          grep -Fq 'Less like this' "$FOR_YOU"
+          grep -Fq 'Hide story' "$FOR_YOU"
+          grep -Fq 'Pause personalisation' "$FOR_YOU"
+          grep -Fq 'withContext(Dispatchers.Default)' "$FOR_YOU"
+          grep -Fq 'NativeSettingsStore.forYouSignalsChanges' "$APP_UI"
+          grep -Fq 'NativeSettingsStore.rememberAiSearch' "$APP_UI"
+          grep -Fq 'readerPreferencesCloudMapFromRaw' "$SETTINGS"
+          grep -Fq 'setReaderPreferencesFromCloud' "$LIBRARY_SYNC"
+          grep -Fq 'detectIndianState()' "$APP_UI"
+          test -s "$TESTS"
+          grep -Fq 'followedTopicAndSavedReadingSignalsInfluenceRanking' "$TESTS"
+          grep -Fq 'recentSearchAndAiQuestionsContributeToPersonalisedRanking' "$TESTS"
+          grep -Fq 'pausePersonalisationIgnoresTopicsAndActivityButKeepsFreshness' "$TESTS"
+          grep -Fq 'hiddenStoriesAndCategoriesAreNeverRecommended' "$TESTS"
+          echo "Verified website-style reader/saved/search/AI/local ranking, hidden/pause/tune controls, cloud preferences, local edition and Android 17 adaptive UI."
 
       - name: Verify product upgrades and live Search API contract
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
