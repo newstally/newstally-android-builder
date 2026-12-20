@@ -228,12 +228,15 @@ jobs:
           from pathlib import Path
           p = Path("app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt")
           source = p.read_text()
-          start = source.index("private fun SearchScreen(")
-          end = source.index("private fun LiveScreen(", start)
+          start = source.find("private fun SearchScreen(")
+          end = source.find("private fun LiveScreen(", start + 1)
+          assert start >= 0 and end > start, "Search and Live screen boundaries must exist"
           search = source[start:end]
-          assert "BrandHeader(" not in search, "Search must stay headerless"
+          visible_header_calls = [line.strip() for line in search.splitlines() if line.strip().startswith(("BrandHeader(", "NativeBrandHeader("))]
+          assert not visible_header_calls, f"Search must stay headerless: {visible_header_calls}"
           assert "NewsTally AI Overview" in search and "Stories" in search
-          print("Verified headerless Search, AI/stories results, For You topics, cursor feeds, Live routing, offline reader, Firestore library sync and adaptive widgets.")
+          assert "BasicTextField(" in search and "searchFocusRequester.requestFocus()" in search
+          print("Verified headerless Google-style Search, AI/stories results, For You topics, cursor feeds, Live routing, offline reader, Firestore library sync and adaptive widgets.")
           PY
 
       - name: Smoke-test deployed NewsTally search pagination API
