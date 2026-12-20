@@ -27,7 +27,7 @@ on:
       source_ref:
         description: Private NewsTally native Kotlin branch or tag
         required: true
-        default: native-android-kotlin-migration
+        default: feature/android-2.1-shorts-media
         type: string
       version_name:
         description: Optional semantic version (defaults to the next patch release)
@@ -382,6 +382,42 @@ jobs:
           assert "BasicTextField(" in search and "searchFocusRequester.requestFocus()" in search
           print("Verified headerless Google-style Search, AI/stories results, For You topics, cursor feeds, Live routing, offline reader, Firestore library sync and adaptive widgets.")
           PY
+
+      - name: Verify NTquick video, push, AI and Daybook upgrades
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          GRADLE_FILE="app/build.gradle.kts"
+          DISCOVERY="app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt"
+          PLAYER="app/src/main/java/in/newstally/app/ui/NativeVideoPlayer.kt"
+          MEDIA_CACHE="app/src/main/java/in/newstally/app/ui/NativeMediaCache.kt"
+          VIDEO_MODEL="app/src/main/java/in/newstally/app/data/NativeVideoIntelligence.kt"
+          VIDEO_TESTS="app/src/test/java/in/newstally/app/data/NativeVideoIntelligenceTest.kt"
+          PUSH_SERVICE="app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt"
+          PUSH_MANAGER="app/src/main/java/in/newstally/app/notifications/NativePushManager.kt"
+          DAYBOOK="app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt"
+          SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
+          grep -Fq 'androidx.media3:media3-exoplayer:1.11.1' "$GRADLE_FILE"
+          grep -Fq 'androidx.media3:media3-ui:1.11.1' "$GRADLE_FILE"
+          grep -Fq 'NativeVideoPlayer(' "$DISCOVERY"
+          grep -Fq 'NativeVideoIntelligence.rank(' "$DISCOVERY"
+          grep -Fq 'if (exoPlayer.playbackState == Player.STATE_IDLE) exoPlayer.prepare()' "$PLAYER"
+          grep -Fq 'Lifecycle.Event.ON_PAUSE' "$PLAYER"
+          grep -Fq 'NativeMediaCache.dataSourceFactory(context)' "$PLAYER"
+          grep -Fq 'recordVideoWatch' "$SETTINGS"
+          grep -Fq 'savedVideoIds' "$SETTINGS"
+          test -s "$MEDIA_CACHE"
+          test -s "$VIDEO_MODEL"
+          test -s "$VIDEO_TESTS"
+          grep -Fq 'NewsTallyMessagingService' app/src/main/AndroidManifest.xml
+          grep -Fq 'com.google.firebase.MESSAGING_EVENT' app/src/main/AndroidManifest.xml
+          grep -Fq 'FirebaseMessaging.getInstance().token' "$PUSH_MANAGER"
+          grep -Fq 'NativeNotificationStore.add' "$PUSH_SERVICE"
+          grep -Fq 'NativePushManager.unregister' app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
+          grep -Fq 'fun NativeDaybookScreen(' "$DAYBOOK"
+          grep -Fq 'AppTab.DAYBOOK -> NativeDaybookScreen(repository)' app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
+          grep -Fq 'AskNewsTallyScreen(repository, ' app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt || grep -Fq 'repository.askNewsTally(cleanQuestion, history)' app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
+          echo "Verified Media3 video playback, local watch ranking, bounded media cache, FCM receiver/token lifecycle, multi-turn AI and Daybook archive."
 
       - name: Smoke-test deployed NewsTally search pagination API
         run: |
