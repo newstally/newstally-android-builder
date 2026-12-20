@@ -172,7 +172,7 @@ jobs:
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         env:
           REQUESTED_VERSION_NAME: ${{ inputs.version_name }}
-          FIREBASE_ANDROID_APP_ID: ${{ secrets.FIREBASE_ANDROID_APP_ID }}
+          FIREBASE_ANDROID_APP_ID: '1:138745053550:android:61dbad756648f8610ac17f'
         run: |
           set -euo pipefail
           if [[ ! "${FIREBASE_ANDROID_APP_ID:-}" =~ ^1:[0-9]+:android:[a-fA-F0-9]+$ ]]; then
