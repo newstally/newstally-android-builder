@@ -124,6 +124,23 @@ jobs:
           fi
           echo "Verified Android Firebase App ID injection and Play Integrity provider wiring."
 
+      - name: Verify native Search experience and App Check diagnostics
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          SEARCH_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          AUTH_REPO="app/src/main/java/in/newstally/app/auth/NativeAuthRepository.kt"
+          MODELS="app/src/main/java/in/newstally/app/data/NewsTallyModels.kt"
+          grep -Fq 'Trending searches' "$SEARCH_UI"
+          grep -Fq 'NewsTally AI overview' "$SEARCH_UI"
+          grep -Fq 'Explore topics' "$SEARCH_UI"
+          grep -Fq 'KeyboardActions(onSearch' "$SEARCH_UI"
+          grep -Fq 'verifyAppCheckToken()' "$SEARCH_UI"
+          grep -Fq 'getAppCheckToken(true)' "$AUTH_REPO"
+          grep -Fq 'PLAY_RECOGNIZED not required' "$SEARCH_UI"
+          grep -Fq 'optJSONArray("articles")' "$MODELS"
+          echo "Verified topic-led search, keyboard search, AI sources, richer NewsTally result parsing and Play Integrity diagnostics."
+
       - name: Read current public release metadata from private main
         env:
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
