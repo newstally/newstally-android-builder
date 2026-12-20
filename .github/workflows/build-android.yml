@@ -207,7 +207,10 @@ jobs:
           grep -Fq "FirebaseFirestore" "$SYNC"
           grep -Fq "collection(\"users\")" "$SYNC"
           grep -Fq "SubcomposeAsyncImage" "$APP_UI"
-          grep -Fq "ColorProvider(-591620, -15262163)" "$WIDGETS"
+          grep -Fq 'ColorProvider(R.color.nt_widget_background)' "$WIDGETS"
+          grep -Fq 'ColorProvider(R.color.nt_widget_ink)' "$WIDGETS"
+          grep -Fq '#F6F8FC' app/src/main/res/values/widget_colors.xml
+          grep -Fq '#171E2D' app/src/main/res/values-night/widget_colors.xml
           grep -Fq 'article:' "$WIDGETS"
           python3 - <<'PY'
           from pathlib import Path
