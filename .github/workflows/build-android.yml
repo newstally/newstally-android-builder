@@ -536,3 +536,4 @@ jobs:
           git -C "$PUBLISH_DIR" commit -m "chore(android): publish Kotlin-native NewsTally ${APP_VERSION_NAME} release metadata"
           git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$PUBLISH_DIR" push origin HEAD:refs/heads/main
           echo "Updated private main release metadata. The large APK remains hosted on GitHub Releases."
+# 2026-12-20: reference the unselected More icon explicitly as Icons.Outlined.MoreHoriz for Kotlin Compose compatibility.
