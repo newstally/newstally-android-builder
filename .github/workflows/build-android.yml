@@ -216,7 +216,7 @@ jobs:
           grep -Fq 'article:' "$WIDGETS"
           grep -Fq 'actionRunCallback<RefreshLatestWidgetAction>()' "$WIDGETS"
           grep -Fq 'NativeSettingsStore.widgetArticleCount' "$WIDGETS"
-          grep -Fq 'NativeSettingsStore.setWidgetArticleCount' "$SETTINGS"
+          grep -Fq 'fun setWidgetArticleCount(context: Context, count: Int)' "$SETTINGS"
           grep -Fq 'NewsTallyLatestWidget().updateAll(appContext)' "$WIDGET_SETTINGS"
           grep -Fq 'searchFocusRequester.requestFocus()' "$APP_UI"
           grep -Fq 'BasicTextField(' "$APP_UI"
