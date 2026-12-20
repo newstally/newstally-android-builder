@@ -6,6 +6,7 @@
 # 2026-12-20: unify calm light/dark colors, filled selected navigation icons, and the NewsTally wordmark app icon.
 # 2026-12-20: allow Firebase sign-in even when optional App Check token diagnostics are unavailable.
 # 2026-12-20: do not let Play Integrity provider setup failure suppress FirebaseApp/FirebaseAuth initialization.
+# 2026-12-20: support the seven most-spoken Indian languages with local ML Kit translation and rural Hinglish defaults; remove the second red splash and duplicate feed refresh row.
 name: Build NewsTally APK (free public runner)
 
 on:
@@ -188,6 +189,53 @@ jobs:
             exit 1
           fi
           echo "Verified black/blue NewsTally wordmark launcher and splash, compact selected-state navigation, and full article reader actions."
+
+      - name: Verify Indian languages, local translation, rural defaults and splash cleanup
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          LANGUAGE="app/src/main/java/in/newstally/app/language/NativeLanguageManager.kt"
+          TEXT="app/src/main/java/in/newstally/app/ui/NewsTallyText.kt"
+          SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
+          WIDGETS="app/src/main/java/in/newstally/app/widgets/NewsTallyWidgets.kt"
+          MANIFEST="app/src/main/AndroidManifest.xml"
+          GRADLE_FILE="app/build.gradle.kts"
+          grep -Fq 'implementation("com.google.mlkit:translate:17.0.3")' "$GRADLE_FILE"
+          grep -Fq 'ACCESS_COARSE_LOCATION' "$MANIFEST"
+          grep -Fq 'NewsTallyLanguageOption("hi", "Hindi"' "$LANGUAGE"
+          grep -Fq 'NewsTallyLanguageOption("bn", "Bengali"' "$LANGUAGE"
+          grep -Fq 'NewsTallyLanguageOption("mr", "Marathi"' "$LANGUAGE"
+          grep -Fq 'NewsTallyLanguageOption("te", "Telugu"' "$LANGUAGE"
+          grep -Fq 'NewsTallyLanguageOption("ta", "Tamil"' "$LANGUAGE"
+          grep -Fq 'NewsTallyLanguageOption("gu", "Gujarati"' "$LANGUAGE"
+          grep -Fq 'NewsTallyLanguageOption("ur", "Urdu"' "$LANGUAGE"
+          grep -Fq 'NewsTallyLanguageOption("hinglish", "Hinglish"' "$LANGUAGE"
+          grep -Fq 'fun effectiveCode(preference: String, ruralSettlement: Boolean)' "$LANGUAGE"
+          grep -Fq 'isLikelyRuralSettlement()' "$LANGUAGE"
+          grep -Fq 'requireWifi()' "$LANGUAGE"
+          grep -Fq 'Devanagari-Latin; Latin-ASCII' "$LANGUAGE"
+          grep -Fq 'fun NTText(' "$TEXT"
+          grep -Fq 'LocalNewsTallyLanguageCode provides languageCode' "$APP_UI"
+          grep -Fq 'LocalNewsTallyLanguageManager provides languageManager' "$APP_UI"
+          grep -Fq 'NativeSettingsStore.languagePreference(context)' "$APP_UI"
+          grep -Fq 'onLanguageChange = onLanguageChange' "$APP_UI"
+          grep -Fq 'languageManager?.translate(sourceText, articleLanguage)' "$APP_UI"
+          grep -Fq 'NewsTallyLanguages.effectiveCode(preference, rural)' "$WIDGETS"
+          grep -Fq 'languageManager.translate(article.title, languageCode)' "$WIDGETS"
+          grep -Fq 'fun setLanguagePreference(context: Context, preference: String)' "$SETTINGS"
+          grep -Fq 'fun cachedRuralSettlement(context: Context)' "$SETTINGS"
+          grep -Fq 'fun setCachedRuralSettlement(context: Context, rural: Boolean)' "$SETTINGS"
+          test ! -e app/src/main/res/drawable-nodpi/nt_splash_icon.webp
+          if grep -R -Fq 'nt_splash_icon' app/src/main; then
+            echo "::error::Legacy red splash asset is still referenced by Android resources or UI."
+            exit 1
+          fi
+          if grep -Fq 'Latest news, selected by the NewsTally desk' "$APP_UI" || grep -Fq 'Refresh news' "$APP_UI"; then
+            echo "::error::The duplicated NewsTally Home/category heading or adjacent refresh control is still present."
+            exit 1
+          fi
+          echo "Verified Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Urdu and Hinglish; on-device translation, Wi-Fi model download, rural locale defaults, translated widgets/read-aloud, single wordmark splash and clean category feed."
 
       - name: Verify product upgrades and live Search API contract
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
