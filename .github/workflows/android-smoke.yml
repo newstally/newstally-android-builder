@@ -86,6 +86,80 @@ jobs:
           test -s "$APK"
           echo "Debug APK ready: $(stat -c%s "$APK") bytes"
 
+      - name: Prepare single-shell emulator smoke script
+        run: |
+          cat > /tmp/newstally-android-smoke.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          OUT_DIR="/tmp/newstally-android-smoke"
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          mkdir -p "$OUT_DIR"
+          test -s "$APK"
+          adb wait-for-device
+          adb install -r "$APK"
+          adb logcat -c
+
+          set +e
+          timeout 90s adb shell am start -W -n in.newstally.app.nativepreview/in.newstally.app.MainActivity > "$OUT_DIR/first-launch.txt" 2>&1
+          START_RC=$?
+          set -e
+          sleep 15
+          adb logcat -d -v threadtime > "$OUT_DIR/first-logcat.txt"
+          adb exec-out screencap -p > "$OUT_DIR/first-screen.png" || true
+          PID="$(adb shell pidof in.newstally.app.nativepreview | tr -d '\\r' || true)"
+          if [ "$START_RC" -ne 0 ] || [ -z "$PID" ]; then
+            echo "::error::NewsTally did not stay alive after its first emulator launch."
+            cat "$OUT_DIR/first-launch.txt"
+            tail -n 240 "$OUT_DIR/first-logcat.txt"
+            exit 1
+          fi
+          if grep -A 8 "FATAL EXCEPTION" "$OUT_DIR/first-logcat.txt" | grep -Fq "Process: in.newstally.app.nativepreview"; then
+            echo "::error::Fatal exception found in NewsTally emulator log."
+            grep -A 30 -B 4 "FATAL EXCEPTION" "$OUT_DIR/first-logcat.txt" || true
+            exit 1
+          fi
+
+          adb shell am force-stop in.newstally.app.nativepreview
+          adb logcat -c
+          timeout 60s adb shell am start -W -n in.newstally.app.nativepreview/in.newstally.app.MainActivity > "$OUT_DIR/second-launch.txt" 2>&1
+          sleep 8
+          SECOND_PID="$(adb shell pidof in.newstally.app.nativepreview | tr -d '\\r' || true)"
+          adb logcat -d -v threadtime > "$OUT_DIR/second-logcat.txt"
+          adb exec-out screencap -p > "$OUT_DIR/second-screen.png" || true
+          if [ -z "$SECOND_PID" ]; then
+            echo "::error::NewsTally crashed on the second cold launch."
+            tail -n 240 "$OUT_DIR/second-logcat.txt"
+            exit 1
+          fi
+
+          adb shell am force-stop in.newstally.app.nativepreview
+          adb logcat -c
+          timeout 60s adb shell am start -n in.newstally.app.nativepreview/in.newstally.app.CrashProbeActivity > "$OUT_DIR/crash-probe-launch.txt" 2>&1
+          sleep 5
+          CRASH_PID="$(adb shell pidof in.newstally.app.nativepreview:crash | tr -d '\\r' || true)"
+          if [ -z "$CRASH_PID" ]; then
+            echo "::error::CrashApp did not start its isolated CrashActivity process."
+            adb logcat -d -v threadtime | tail -n 240
+            exit 1
+          fi
+          adb shell dumpsys activity activities > "$OUT_DIR/crash-activities.txt"
+          if ! grep -Fq "in.newstally.app.CrashActivity" "$OUT_DIR/crash-activities.txt"; then
+            echo "::error::CrashActivity is not visible in the Android activity stack."
+            tail -n 180 "$OUT_DIR/crash-activities.txt"
+            exit 1
+          fi
+          adb shell run-as in.newstally.app.nativepreview cat files/newstally-last-crash.txt > "$OUT_DIR/captured-crash-report.txt"
+          grep -Fq "NewsTally global crash catcher integration test" "$OUT_DIR/captured-crash-report.txt"
+          grep -Fq "java.lang.IllegalStateException" "$OUT_DIR/captured-crash-report.txt"
+          adb shell uiautomator dump /sdcard/newstally-crash-window.xml >/dev/null
+          adb shell cat /sdcard/newstally-crash-window.xml > "$OUT_DIR/crash-screen-ui.xml"
+          grep -Fq "Copy Error" "$OUT_DIR/crash-screen-ui.xml"
+          adb exec-out screencap -p > "$OUT_DIR/crash-screen.png"
+          echo "PASS: normal launches and crash catcher passed on Android API 35."
+          echo "Tested source commit: $SOURCE_SHA"
+          EOF
+          chmod +x /tmp/newstally-android-smoke.sh
+
       - name: Install and cold-launch NewsTally on API 35 emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -99,75 +173,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: ${{ runner.temp }}/newstally-native-smoke/native-android
-          script: |
-            set -euo pipefail
-            OUT_DIR="/tmp/newstally-android-smoke"
-            mkdir -p "$OUT_DIR"
-            APK="app/build/outputs/apk/debug/app-debug.apk"
-            test -s "$APK"
-            adb wait-for-device
-            adb install -r "$APK"
-            adb logcat -c
-            set +e
-            timeout 90s adb shell am start -W -n in.newstally.app.nativepreview/in.newstally.app.MainActivity > "$OUT_DIR/first-launch.txt" 2>&1
-            START_RC=$?
-            set -e
-            sleep 15
-            adb logcat -d -v threadtime > "$OUT_DIR/first-logcat.txt"
-            adb exec-out screencap -p > "$OUT_DIR/first-screen.png" || true
-            PID="$(adb shell pidof in.newstally.app.nativepreview | tr -d '\r' || true)"
-            if [ "$START_RC" -ne 0 ] || [ -z "$PID" ]; then
-              echo "::error::NewsTally did not stay alive after its first emulator launch."
-              cat "$OUT_DIR/first-launch.txt"
-              tail -n 240 "$OUT_DIR/first-logcat.txt"
-              exit 1
-            fi
-            if grep -A 8 "FATAL EXCEPTION" "$OUT_DIR/first-logcat.txt" | grep -Fq "Process: in.newstally.app.nativepreview"; then
-              echo "::error::Fatal exception found in NewsTally emulator log."
-              grep -A 30 -B 4 "FATAL EXCEPTION" "$OUT_DIR/first-logcat.txt" || true
-              exit 1
-            fi
-
-            adb shell am force-stop in.newstally.app.nativepreview
-            adb logcat -c
-            timeout 60s adb shell am start -W -n in.newstally.app.nativepreview/in.newstally.app.MainActivity > "$OUT_DIR/second-launch.txt" 2>&1
-            sleep 8
-            SECOND_PID="$(adb shell pidof in.newstally.app.nativepreview | tr -d '\r' || true)"
-            adb logcat -d -v threadtime > "$OUT_DIR/second-logcat.txt"
-            adb exec-out screencap -p > "$OUT_DIR/second-screen.png" || true
-            if [ -z "$SECOND_PID" ]; then
-              echo "::error::NewsTally crashed on the second cold launch."
-              tail -n 240 "$OUT_DIR/second-logcat.txt"
-              exit 1
-            fi
-            # Exercise the real default uncaught-exception handler with a
-            # debug-only activity. The replacement CrashActivity must appear
-            # in its isolated :crash process and contain the original stack.
-            adb shell am force-stop in.newstally.app.nativepreview
-            adb logcat -c
-            timeout 60s adb shell am start -n in.newstally.app.nativepreview/in.newstally.app.CrashProbeActivity > "$OUT_DIR/crash-probe-launch.txt" 2>&1
-            sleep 5
-            CRASH_PID="$(adb shell pidof in.newstally.app.nativepreview:crash | tr -d '\r' || true)"
-            if [ -z "$CRASH_PID" ]; then
-              echo "::error::CrashApp did not start its isolated CrashActivity process."
-              adb logcat -d -v threadtime | tail -n 240
-              exit 1
-            fi
-            adb shell dumpsys activity activities > "$OUT_DIR/crash-activities.txt"
-            if ! grep -Fq "in.newstally.app.CrashActivity" "$OUT_DIR/crash-activities.txt"; then
-              echo "::error::CrashActivity is not visible in the Android activity stack."
-              tail -n 180 "$OUT_DIR/crash-activities.txt"
-              exit 1
-            fi
-            adb shell run-as in.newstally.app.nativepreview cat files/newstally-last-crash.txt > "$OUT_DIR/captured-crash-report.txt"
-            grep -Fq "NewsTally global crash catcher integration test" "$OUT_DIR/captured-crash-report.txt"
-            grep -Fq "java.lang.IllegalStateException" "$OUT_DIR/captured-crash-report.txt"
-            adb shell uiautomator dump /sdcard/newstally-crash-window.xml >/dev/null
-            adb shell cat /sdcard/newstally-crash-window.xml > "$OUT_DIR/crash-screen-ui.xml"
-            grep -Fq "Copy Error" "$OUT_DIR/crash-screen-ui.xml"
-            adb exec-out screencap -p > "$OUT_DIR/crash-screen.png"
-            echo "PASS: first launch and second cold launch stayed alive on Android API 35."
-            echo "Tested source commit: $SOURCE_SHA"
+          script: bash /tmp/newstally-android-smoke.sh
 
       - name: Upload emulator screenshots and crash diagnostics
         if: always()
