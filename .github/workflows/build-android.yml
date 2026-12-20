@@ -140,7 +140,7 @@ jobs:
           grep -Fq 'KeyboardActions(onSearch' "$SEARCH_UI"
           grep -Fq 'verifyAppCheckToken()' "$SEARCH_UI"
           grep -Fq 'getAppCheckToken(true)' "$AUTH_REPO"
-          grep -Fq 'PLAY_RECOGNIZED not required' "$SEARCH_UI"
+          grep -Fq "Firebase rejected this APK's Play Integrity attestation." "$SEARCH_UI"
           grep -Fq 'optJSONArray("articles")' "$MODELS"
           echo "Verified topic-led search, keyboard search, AI sources, richer NewsTally result parsing and Play Integrity diagnostics."
 
