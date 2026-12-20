@@ -176,10 +176,15 @@ jobs:
         run: |
           set -euo pipefail
           if [[ ! "${FIREBASE_ANDROID_APP_ID:-}" =~ ^1:[0-9]+:android:[a-fA-F0-9]+$ ]]; then
-            echo "::error::FIREBASE_ANDROID_APP_ID is missing or invalid. Add the Android Firebase App ID for package in.newstally.app as a repository Actions secret."
-            exit 1
+            echo "FIREBASE_ANDROID_APP_ID_VALID=false" >> "$GITHUB_ENV"
+            # Placeholder exists only to compile the app in CI. The release gate
+            # below stops before assemble/sign/publish when the real ID is absent.
+            echo "FIREBASE_ANDROID_APP_ID=1:138745053550:android:00000000000000000000000000000000" >> "$GITHUB_ENV"
+            echo "Android Firebase App ID is not configured; compile checks will run, release publishing will be blocked."
+          else
+            echo "FIREBASE_ANDROID_APP_ID_VALID=true" >> "$GITHUB_ENV"
+            echo "FIREBASE_ANDROID_APP_ID=$FIREBASE_ANDROID_APP_ID" >> "$GITHUB_ENV"
           fi
-          echo "FIREBASE_ANDROID_APP_ID=$FIREBASE_ANDROID_APP_ID" >> "$GITHUB_ENV"
           NEXT_VERSION="$(node - "$RUNNER_TEMP/previous-newstally-release.json" "${REQUESTED_VERSION_NAME:-}" <<'NODE'
           const fs = require('fs')
           const metadata = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
@@ -250,6 +255,15 @@ jobs:
         run: |
           set -euo pipefail
           gradle --no-daemon --stacktrace :app:testDebugUnitTest
+
+      - name: Require registered Firebase Android App ID for release
+        run: |
+          set -euo pipefail
+          if [ "${FIREBASE_ANDROID_APP_ID_VALID:-false}" != "true" ]; then
+            echo "::error::Kotlin compile/tests may pass, but a release cannot be published until repository secret FIREBASE_ANDROID_APP_ID is set to the registered Android Firebase App ID for in.newstally.app."
+            exit 1
+          fi
+          echo "Registered Android Firebase App ID is configured; release build may continue."
 
       - name: Build signed native Android release APK
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
