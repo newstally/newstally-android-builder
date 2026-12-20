@@ -6,7 +6,8 @@
 # 2026-12-20: unify calm light/dark colors, filled selected navigation icons, and the NewsTally wordmark app icon.
 # 2026-12-20: allow Firebase sign-in even when optional App Check token diagnostics are unavailable.
 # 2026-12-20: do not let Play Integrity provider setup failure suppress FirebaseApp/FirebaseAuth initialization.
-# 2026-12-20: package the website-style For You engine and Android 17 API 37 adaptive graphics.
+# 2026-12-20: package the website-style For You engine and Android 17 API 37 while preserving the exact original launcher artwork.
+# 2026-12-20: use the existing black/blue NewsTally square wordmark as the launcher icon and the fully visible splash mark; no replacement NT/circle art.
 # 2026-12-20: support the seven most-spoken Indian languages with local ML Kit translation and rural Hinglish defaults; remove the second red splash and duplicate feed refresh row.
 # 2026-12-20: fix ML Kit DownloadConditions import, Profile language OutlinedButton import, and translated Latest News widget footer labels.
 # 2026-12-20: perform fresh rural geocoding after first render so language detection never holds the splash screen open.
@@ -160,7 +161,7 @@ jobs:
           WORDMARK="app/src/main/java/in/newstally/app/ui/NewsTallyWordmark.kt"
           MODELS="app/src/main/java/in/newstally/app/data/NewsTallyModels.kt"
           REPOSITORY="app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt"
-          LAUNCHER="app/src/main/res/drawable/nt_launcher_icon.xml"
+          LAUNCHER="app/src/main/res/drawable-nodpi/ic_launcher.png"
           SPLASH_THEME="app/src/main/res/values/themes.xml"
           grep -Fq 'append("News")' "$WORDMARK"
           grep -Fq 'append("Tally")' "$WORDMARK"
@@ -175,12 +176,13 @@ jobs:
           grep -Fq 'Icons.Outlined.Home' "$APP_UI"
           grep -Fq 'unselectedIcon' "$APP_UI"
           grep -Fq 'NewsTallyWordmark' "$DISCOVERY_UI"
-          grep -Fq '@drawable/nt_splash_brand' "$LAUNCHER"
+          test -s "$LAUNCHER"
           grep -Fq 'windowSplashScreenAnimatedIcon' "$SPLASH_THEME"
-          grep -Fq '@drawable/nt_splash_brand' "$SPLASH_THEME"
-          grep -Fq 'nt_launcher_monochrome' app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          grep -Fq '@drawable/ic_launcher' "$SPLASH_THEME"
+          grep -Fq '@drawable/ic_launcher' app/src/main/res/mipmap-anydpi/ic_launcher.xml
+          grep -Fq '@drawable/ic_launcher' app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
           grep -Fq '@mipmap/ic_launcher' app/src/main/AndroidManifest.xml
-          test -s app/src/main/res/drawable-nodpi/nt_splash_brand.webp
+          test -s app/src/main/res/drawable-nodpi/ic_launcher.png
           grep -Fq 'data class ArticleSourceLink' "$MODELS"
           grep -Fq 'data class NewsArticleDetails' "$MODELS"
           grep -Fq 'articleDetails(id)' "$REPOSITORY"
@@ -194,7 +196,7 @@ jobs:
             echo "::error::The white-background bitmap wordmark is still referenced by Android UI source."
             exit 1
           fi
-          echo "Verified black/blue NewsTally wordmark launcher and splash, compact selected-state navigation, and full article reader actions."
+          echo "Verified the existing black/blue NewsTally wordmark is retained for launcher and splash, with compact selected-state navigation and full article reader actions."
 
       - name: Verify Indian languages, local translation, rural defaults and splash cleanup
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
@@ -265,7 +267,7 @@ jobs:
           MANIFEST="app/src/main/AndroidManifest.xml"
           GRADLE_FILE="app/build.gradle.kts"
           grep -Fq 'targetSdk = 37' "$GRADLE_FILE"
-          grep -Fq 'compileSdk = 37' "$GRADLE_FILE"
+          grep -Eq 'compileSdk[[:space:]]*=[[:space:]]*37|compileSdk[[:space:]]*\{[[:space:]]*version[[:space:]]*=[[:space:]]*release\(37\)' "$GRADLE_FILE"
           grep -Fq 'android:resizeableActivity="true"' "$MANIFEST"
           grep -Fq 'android:enableOnBackInvokedCallback="true"' "$MANIFEST"
           grep -Fq 'android:icon="@mipmap/ic_launcher"' "$MANIFEST"
@@ -298,7 +300,7 @@ jobs:
           grep -Fq 'recentSearchAndAiQuestionsContributeToPersonalisedRanking' "$TESTS"
           grep -Fq 'pausePersonalisationIgnoresTopicsAndActivityButKeepsFreshness' "$TESTS"
           grep -Fq 'hiddenStoriesAndCategoriesAreNeverRecommended' "$TESTS"
-          echo "Verified website-style reader/saved/search/AI/local ranking, hidden/pause/tune controls, cloud preferences, local edition and Android 17 adaptive UI."
+          echo "Verified website-style reader/saved/search/AI/local ranking, hidden/pause/tune controls, cloud preferences, local edition and Android 17 compatibility."
 
       - name: Verify product upgrades and live Search API contract
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
