@@ -2,6 +2,7 @@
 # 2026-12-20: build includes isolated CrashActivity, full stack capture and Android 7 timestamp compatibility.
 # 2026-12-20: pin WorkManager 2.12.0 and retain reflective WorkDatabase_Impl for R8.
 # 2026-12-20: remove ContentProvider auto-start; recover WorkDatabase before optional background scheduling.
+# 2026-12-20: bound Search category scrolling to prevent nested horizontal-scroll infinite-width crashes.
 name: Build NewsTally APK (free public runner)
 
 on:
