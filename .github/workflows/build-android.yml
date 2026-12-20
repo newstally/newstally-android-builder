@@ -256,6 +256,8 @@ jobs:
 
       - name: Install previous release and launch it on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: 36
           target: default
