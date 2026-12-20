@@ -13,6 +13,7 @@
 # 2026-12-20: perform fresh rural geocoding after first render so language detection never holds the splash screen open.
 # 2026-12-20: publish Android 17 API 37 in the site update metadata.
 # 2026-12-20: capture detailed Gradle diagnostics for native Android compile/test failures.
+# 2026-12-20: fix For You AI-search imports, trending topic typing and bounded set history before release.
 name: Build NewsTally APK (free public runner)
 
 on:
@@ -286,6 +287,11 @@ jobs:
           grep -Fq 'buildStoryClusters(' "$INTELLIGENCE"
           grep -Fq 'buildTrendingTopics(' "$INTELLIGENCE"
           grep -Fq 'hiddenStories' "$INTELLIGENCE"
+          grep -Fq 'import `in`.newstally.app.settings.NativeAiSearchEntry' "$INTELLIGENCE"
+          grep -Fq 'import `in`.newstally.app.data.NativeTrendingTopic' "$FOR_YOU"
+          grep -Fq 'emptyList<NativeTrendingTopic>()' "$FOR_YOU"
+          grep -Fq 'hiddenStories = strings("hiddenStories").toList().takeLast(200).toSet()' "$SETTINGS"
+          grep -Fq '.toList().takeLast(200).toSet()' "$APP_UI"
           grep -Fq 'personalizationPaused' "$INTELLIGENCE"
           grep -Fq 'Continue reading' "$FOR_YOU"
           grep -Fq 'More like this' "$FOR_YOU"
