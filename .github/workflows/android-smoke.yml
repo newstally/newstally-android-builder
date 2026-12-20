@@ -1,5 +1,5 @@
 name: NewsTally Android emulator smoke test
-# Validates the dependency-free global crash catcher on the latest private app source.
+# Validates isolated crash handling, saved stack trace and Copy Error on current source.
 
 on:
   push:
