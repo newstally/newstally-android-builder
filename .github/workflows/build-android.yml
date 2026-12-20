@@ -8,6 +8,7 @@
 # 2026-12-20: do not let Play Integrity provider setup failure suppress FirebaseApp/FirebaseAuth initialization.
 # 2026-12-20: support the seven most-spoken Indian languages with local ML Kit translation and rural Hinglish defaults; remove the second red splash and duplicate feed refresh row.
 # 2026-12-20: fix ML Kit DownloadConditions import, Profile language OutlinedButton import, and translated Latest News widget footer labels.
+# 2026-12-20: perform fresh rural geocoding after first render so language detection never holds the splash screen open.
 name: Build NewsTally APK (free public runner)
 
 on:
