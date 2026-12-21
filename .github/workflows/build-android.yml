@@ -1,3 +1,4 @@
+# 2026-12-21: require notification permission before language-pack work and detect muted notification channels.
 # 2026-12-21: verify explicit DATA_SYNC ForegroundInfo type and observable FCM device-token registration failures.
 # 2026-12-21: remove invalid CoroutineWorker onStopped override; use doWork cancellation handling.
 # 2026-12-21: import Material3 Text for Trending and Top 50 home cards.
@@ -468,6 +469,12 @@ jobs:
           grep -Fq 'NativeWidgetRefreshWorker' "$WIDGET_WORKER"
           grep -Fq 'NativeLanguageDownloadWorker.enqueue(context' "$APP_UI"
           grep -Fq 'NativeLanguageDownloadWorker.pause(context)' "$APP_UI"
+          grep -Fq 'NativeLanguageDownloadWorker.canShowDownloadNotifications(context)' "$APP_UI"
+          grep -Fq 'languageNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)' "$APP_UI"
+          grep -Fq 'canShowDownloadNotifications(context: Context)' "$LANGUAGE_WORKER"
+          grep -Fq 'NOTIFICATION_CHANNEL_ID' "$LANGUAGE_WORKER"
+          grep -Fq 'getNotificationChannel(NewsTallyMessagingService.CHANNEL_ID)' "app/src/main/java/in/newstally/app/notifications/NativePushManager.kt"
+          grep -Fq 'NativePushManager.registerCurrentUser(context) { success, message ->' "$APP_UI"
           grep -Fq 'setForeground(ForegroundInfo' "$LANGUAGE_WORKER"
           grep -Fq 'FOREGROUND_SERVICE_TYPE_DATA_SYNC' "$LANGUAGE_WORKER"
           grep -Fq 'FOREGROUND_SERVICE_DATA_SYNC' "$MANIFEST"
