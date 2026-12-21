@@ -467,7 +467,7 @@ jobs:
           grep -Fq 'setForeground(ForegroundInfo' "$LANGUAGE_WORKER"
           grep -Fq 'FOREGROUND_SERVICE_DATA_SYNC' "$MANIFEST"
           grep -Fq 'SystemForegroundService' "$MANIFEST"
-          grep -Fq 'Download paused' "$LANGUAGE_WORKER"
+          grep -Fq 'download paused' "$LANGUAGE_WORKER"
           echo "Verified the editorial home rails, location-aware forecast, permission-backed FCM alerts, in-app policies and bug reports, background widgets and pause/resume language downloads."
           
       - name: Smoke-test deployed NewsTally search pagination API
