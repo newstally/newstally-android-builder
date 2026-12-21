@@ -1,3 +1,4 @@
+# 2026-12-21: align preflight theme assertions with the new NewsTally charcoal/alabaster palette.
 # 2026-12-21: release native Kotlin NewsTally 3.00.00 from the Compose editorial UI branch; preserve zero-padded semantic version labels.
 # 2026-12-21: require notification permission before language-pack work and detect muted notification channels.
 # 2026-12-21: verify explicit DATA_SYNC ForegroundInfo type and observable FCM device-token registration failures.
@@ -361,9 +362,9 @@ jobs:
           grep -Fq 'onClick = { onSelect(label) }' "$APP_UI"
           grep -Fq 'searchFocusRequester.requestFocus()' "$APP_UI"
           grep -Fq 'BasicTextField(' "$APP_UI"
-          grep -Fq 'background = Color(0xFFF5F7FA)' "$THEME"
-          grep -Fq 'background = Color(0xFF0F0F0F)' "$THEME"
-          grep -Fq 'surface = Color(0xFF181818)' "$THEME"
+          grep -Fq 'background = Color(0xFFF8F9FA)' "$THEME"
+          grep -Fq 'background = Color(0xFF121212)' "$THEME"
+          grep -Fq 'surface = Color(0xFF1C1C1E)' "$THEME"
           grep -Fq 'NativeProfileHub(onOpen = onOpenDestination)' "$APP_UI"
           grep -Fq 'Icons.Filled.Person' "$APP_UI"
           grep -Fq 'repository.cachedHomeFeed(requestedCategory)' "$APP_UI"
