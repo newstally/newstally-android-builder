@@ -430,6 +430,46 @@ jobs:
           grep -Fq 'AskNewsTallyScreen(repository, ' app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt || grep -Fq 'repository.askNewsTally(cleanQuestion, history)' app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
           echo "Verified Media3 video playback, local watch ranking, bounded media cache, FCM receiver/token lifecycle, multi-turn AI and Daybook archive."
 
+      - name: Verify NewsTally native feature updates
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          SUPPORT_UI="app/src/main/java/in/newstally/app/ui/NativeSupportScreens.kt"
+          FEATURES="app/src/main/java/in/newstally/app/ui/NativeMoreFeatureScreens.kt"
+          WIDGETS="app/src/main/java/in/newstally/app/widgets/NewsTallyWidgets.kt"
+          WIDGET_WORKER="app/src/main/java/in/newstally/app/widgets/NativeWidgetRefreshWorker.kt"
+          LANGUAGE_WORKER="app/src/main/java/in/newstally/app/language/NativeLanguageDownloadWorker.kt"
+          MANIFEST="app/src/main/AndroidManifest.xml"
+          grep -Fq 'TrendingRailCard(article, index + 1, onArticle)' "$APP_UI"
+          grep -Fq 'HomeTop50Module(' "$APP_UI"
+          grep -Fq 'repository.trending("24h")' "$APP_UI"
+          grep -Fq 'onOpenCollection("headlines")' "$APP_UI"
+          grep -Fq 'TOP STORY' "$APP_UI"
+          grep -Fq 'NativeWeatherScreen(activity.applicationContext)' "$APP_UI"
+          grep -Fq 'LocationManager.NETWORK_PROVIDER' "$FEATURES"
+          grep -Fq 'repository.forecast(place)' "$FEATURES"
+          grep -Fq 'NativePushManager.registerCurrentUser(context)' "$FEATURES"
+          grep -Fq 'NativeHelpScreen(activity.applicationContext' "$APP_UI"
+          grep -Fq 'NativeAboutScreen(activity.applicationContext)' "$APP_UI"
+          grep -Fq 'NativeBugReportScreen(activity.applicationContext)' "$APP_UI"
+          grep -Fq 'NativeWebsitePageScreen(activity.applicationContext, selectedWebPage)' "$APP_UI"
+          grep -Fq 'newstally-bug-reports.newstallyofficial.workers.dev/api/reports' "$SUPPORT_UI"
+          grep -Fq 'https://newstally.in/privacy' "$SUPPORT_UI" || grep -Fq '"/privacy"' "$SUPPORT_UI"
+          grep -Fq 'NativeCategoryTabs(' "$APP_UI"
+          grep -Fq 'items = listOf("System", "Light", "Dark")' "$APP_UI"
+          grep -Fq 'NativeWidgetRefreshWorker.enqueueNow(context)' "$WIDGETS"
+          grep -Fq 'cachedHomeFeed("All")' "$WIDGETS"
+          grep -Fq 'NativeWidgetRefreshWorker.schedule(applicationContext)' "app/src/main/java/in/newstally/app/MainActivity.kt"
+          grep -Fq 'NativeWidgetRefreshWorker' "$WIDGET_WORKER"
+          grep -Fq 'NativeLanguageDownloadWorker.enqueue(context' "$APP_UI"
+          grep -Fq 'NativeLanguageDownloadWorker.pause(context)' "$APP_UI"
+          grep -Fq 'setForeground(ForegroundInfo' "$LANGUAGE_WORKER"
+          grep -Fq 'FOREGROUND_SERVICE_DATA_SYNC' "$MANIFEST"
+          grep -Fq 'SystemForegroundService' "$MANIFEST"
+          grep -Fq 'Download paused' "$LANGUAGE_WORKER"
+          echo "Verified the editorial home rails, location-aware forecast, permission-backed FCM alerts, in-app policies and bug reports, background widgets and pause/resume language downloads."
+          
       - name: Smoke-test deployed NewsTally search pagination API
         run: |
           set -euo pipefail
