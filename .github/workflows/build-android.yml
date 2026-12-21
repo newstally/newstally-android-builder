@@ -1,3 +1,4 @@
+# 2026-12-21: remove invalid CoroutineWorker onStopped override; use doWork cancellation handling.
 # 2026-12-21: YouTube-like near-black dark mode, Profile-first navigation, grouped app settings and cache-first For You feed with stale-request protection.
 # Native app source is fetched from newstallyv1/native-android-kotlin-migration.
 # 2026-12-20: build includes isolated CrashActivity, full stack capture and Android 7 timestamp compatibility.
