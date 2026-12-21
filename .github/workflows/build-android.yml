@@ -186,7 +186,7 @@ jobs:
           grep -Fq 'CompactBottomNavigation' "$APP_UI"
           grep -Fq 'modifier = Modifier.align(Alignment.BottomCenter)' "$APP_UI"
           grep -Fq 'val dockFill = if (darkSurface)' "$APP_UI"
-          grep -Fq 'navigationBarsPadding()' "$APP_UI"
+          grep -Fq '.padding(horizontal = 24.dp, vertical = 7.dp)' "$APP_UI"
           grep -Fq 'MaterialTheme.colorScheme.background.luminance()' "$APP_UI"
           if grep -Fq 'bottomBar = {' "$APP_UI"; then
             echo "::error::Floating navigation must overlay page content, not reserve a Scaffold bottom bar."
