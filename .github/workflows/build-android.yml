@@ -1,3 +1,4 @@
+# 2026-12-21: YouTube-like near-black dark mode, Profile-first navigation, grouped app settings and cache-first For You feed with stale-request protection.
 # Native app source is fetched from newstallyv1/native-android-kotlin-migration.
 # 2026-12-20: build includes isolated CrashActivity, full stack capture and Android 7 timestamp compatibility.
 # 2026-12-20: pin WorkManager 2.12.0 and retain reflective WorkDatabase_Impl for R8.
@@ -356,7 +357,16 @@ jobs:
           grep -Fq 'searchFocusRequester.requestFocus()' "$APP_UI"
           grep -Fq 'BasicTextField(' "$APP_UI"
           grep -Fq 'background = Color(0xFFF5F7FA)' "$THEME"
-          grep -Fq 'background = Color(0xFF101827)' "$THEME"
+          grep -Fq 'background = Color(0xFF0F0F0F)' "$THEME"
+          grep -Fq 'surface = Color(0xFF181818)' "$THEME"
+          grep -Fq 'NativeProfileHub(onOpen = onOpenDestination)' "$APP_UI"
+          grep -Fq 'Icons.Filled.Person' "$APP_UI"
+          grep -Fq 'repository.cachedHomeFeed(requestedCategory)' "$APP_UI"
+          grep -Fq 'NativeFeedRequestGate' "$APP_UI"
+          grep -Fq 'feedRequestGate.isCurrent(requestToken)' "$APP_UI"
+          grep -Fq 'newsCategoryColor(article.category' "$APP_UI"
+          grep -Fq 'newsCategoryColor(article.category' "app/src/main/java/in/newstally/app/ui/NativeForYouScreen.kt"
+          grep -Fq 'Color(0xFF0F0F0F)' "$DISCOVERY"
           grep -Fq 'Device verification is unavailable. You can still sign in.' "$APP_UI"
           grep -Fq 'operation_not_allowed' "$APP_UI"
           if grep -Fq 'enabled = !busy && auth != null && appCheckReady' "$APP_UI"; then
@@ -715,4 +725,4 @@ jobs:
           git -C "$PUBLISH_DIR" commit -m "chore(android): publish Kotlin-native NewsTally ${APP_VERSION_NAME} release metadata"
           git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$PUBLISH_DIR" push origin HEAD:refs/heads/main
           echo "Updated private main release metadata. The large APK remains hosted on GitHub Releases."
-# 2026-12-20: reference the unselected More icon explicitly as Icons.Outlined.MoreHoriz for Kotlin Compose compatibility.
+# 2026-12-21: build the charcoal dark theme, site-matched category accents, Profile hub and offline-first For You changes.
