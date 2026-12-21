@@ -619,7 +619,7 @@ jobs:
         run: |
           set -euo pipefail
           set +e
-          gradle --no-daemon --stacktrace --console=plain :app:testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/newstally-gradle-test.log"
+          gradle --no-daemon --max-workers=2 --stacktrace --console=plain :app:testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/newstally-gradle-test.log"
           GRADLE_STATUS=${PIPESTATUS[0]}
           set -e
           if [ "$GRADLE_STATUS" -ne 0 ]; then
@@ -650,7 +650,7 @@ jobs:
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
           set -euo pipefail
-          gradle --no-daemon --stacktrace :app:assembleRelease
+          gradle --no-daemon --max-workers=2 --stacktrace :app:assembleRelease
 
       - name: Verify APK package, version, signature and update compatibility
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
