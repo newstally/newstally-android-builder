@@ -1,3 +1,4 @@
+# 2026-12-21: release native Kotlin NewsTally 3.00.00 from the Compose editorial UI branch; preserve zero-padded semantic version labels.
 # 2026-12-21: require notification permission before language-pack work and detect muted notification channels.
 # 2026-12-21: verify explicit DATA_SYNC ForegroundInfo type and observable FCM device-token registration failures.
 # 2026-12-21: remove invalid CoroutineWorker onStopped override; use doWork cancellation handling.
@@ -33,7 +34,7 @@ on:
       source_ref:
         description: Private NewsTally native Kotlin branch or tag
         required: true
-        default: feature/android-2.1-shorts-media
+        default: feature/android-3.0-editorial-ui
         type: string
       version_name:
         description: Optional semantic version (defaults to the next patch release)
@@ -88,7 +89,7 @@ jobs:
           SOURCE_REF: ${{ inputs.source_ref }}
         run: |
           set -euo pipefail
-          SOURCE_REF="${SOURCE_REF:-feature/android-2.1-shorts-media}"
+          SOURCE_REF="${SOURCE_REF:-feature/android-3.0-editorial-ui}"
           if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
             echo "::error::SOURCE_REPO_TOKEN is missing."
             exit 1
@@ -547,7 +548,7 @@ jobs:
       - name: Set next Android version and attach persistent signing config
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         env:
-          REQUESTED_VERSION_NAME: ${{ inputs.version_name }}
+          REQUESTED_VERSION_NAME: ${{ inputs.version_name || (github.event_name == 'push' && '3.00.00') || '' }}
           FIREBASE_ANDROID_APP_ID: '1:138745053550:android:61dbad756648f8610ac17f'
         run: |
           set -euo pipefail
@@ -571,7 +572,7 @@ jobs:
           const previous = match.slice(1).map(Number)
           let next
           if (requested) {
-            const target = requested.match(/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/)
+            const target = requested.match(/^([0-9]+)\.([0-9]+)\.([0-9]+)$/)
             if (!target) throw new Error('Requested version must use MAJOR.MINOR.PATCH.')
             next = target.slice(1).map(Number)
             const greater = next.some((value, index) => value > previous[index] && next.slice(0, index).every((v, i) => v === previous[i]))
@@ -581,7 +582,7 @@ jobs:
           }
           if (!Number.isInteger(metadata.versionCode) || metadata.versionCode < 1) throw new Error('Current versionCode is invalid.')
           process.stdout.write(JSON.stringify({
-            versionName: next.join('.'),
+            versionName: requested || next.join('.'),
             versionCode: metadata.versionCode + 1
           }))
           NODE
