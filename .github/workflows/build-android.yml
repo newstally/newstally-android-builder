@@ -1,3 +1,4 @@
+# 2026-12-21: verify explicit DATA_SYNC ForegroundInfo type and observable FCM device-token registration failures.
 # 2026-12-21: remove invalid CoroutineWorker onStopped override; use doWork cancellation handling.
 # 2026-12-21: import Material3 Text for Trending and Top 50 home cards.
 # 2026-12-21: YouTube-like near-black dark mode, Profile-first navigation, grouped app settings and cache-first For You feed with stale-request protection.
@@ -425,6 +426,7 @@ jobs:
           grep -Fq 'NewsTallyMessagingService' app/src/main/AndroidManifest.xml
           grep -Fq 'com.google.firebase.MESSAGING_EVENT' app/src/main/AndroidManifest.xml
           grep -Fq 'FirebaseMessaging.getInstance().token' "$PUSH_MANAGER"
+          grep -Fq 'addOnFailureListener' "$PUSH_MANAGER"
           grep -Fq 'NativeNotificationStore.add' "$PUSH_SERVICE"
           grep -Fq 'NativePushManager.unregister' app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
           grep -Fq 'fun NativeDaybookScreen(' "$DAYBOOK"
@@ -467,6 +469,7 @@ jobs:
           grep -Fq 'NativeLanguageDownloadWorker.enqueue(context' "$APP_UI"
           grep -Fq 'NativeLanguageDownloadWorker.pause(context)' "$APP_UI"
           grep -Fq 'setForeground(ForegroundInfo' "$LANGUAGE_WORKER"
+          grep -Fq 'FOREGROUND_SERVICE_TYPE_DATA_SYNC' "$LANGUAGE_WORKER"
           grep -Fq 'FOREGROUND_SERVICE_DATA_SYNC' "$MANIFEST"
           grep -Fq 'SystemForegroundService' "$MANIFEST"
           grep -Fq 'download paused' "$LANGUAGE_WORKER"
