@@ -1,3 +1,4 @@
+# 2026-12-21: accept and preserve zero-padded release versions when incrementing patch version.
 # 2026-12-21: compact floating dock, unify edge-to-edge surfaces and publish NewsTally 3.00.01 UI polish.
 # 2026-12-21: align preflight theme assertions with the new NewsTally charcoal/alabaster palette.
 # 2026-12-21: release native Kotlin NewsTally 3.00.00 from the Compose editorial UI branch; preserve zero-padded semantic version labels.
@@ -569,7 +570,7 @@ jobs:
           const metadata = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
           const current = String(metadata.version || '')
           const requested = String(process.argv[3] || '').trim()
-          const match = current.match(/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/)
+          const match = current.match(/^([0-9]+)\.([0-9]+)\.([0-9]+)$/)
           if (!match) throw new Error('Current release version is not semantic MAJOR.MINOR.PATCH.')
           const previous = match.slice(1).map(Number)
           let next
@@ -584,7 +585,7 @@ jobs:
           }
           if (!Number.isInteger(metadata.versionCode) || metadata.versionCode < 1) throw new Error('Current versionCode is invalid.')
           process.stdout.write(JSON.stringify({
-            versionName: requested || next.join('.'),
+            versionName: requested || `${next[0]}.${String(next[1]).padStart(2, '0')}.${String(next[2]).padStart(2, '0')}`,
             versionCode: metadata.versionCode + 1
           }))
           NODE
