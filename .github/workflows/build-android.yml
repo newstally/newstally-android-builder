@@ -1,3 +1,4 @@
+# 2026-12-21: compact floating dock, unify edge-to-edge surfaces and publish NewsTally 3.00.01 UI polish.
 # 2026-12-21: align preflight theme assertions with the new NewsTally charcoal/alabaster palette.
 # 2026-12-21: release native Kotlin NewsTally 3.00.00 from the Compose editorial UI branch; preserve zero-padded semantic version labels.
 # 2026-12-21: require notification permission before language-pack work and detect muted notification channels.
@@ -35,7 +36,7 @@ on:
       source_ref:
         description: Private NewsTally native Kotlin branch or tag
         required: true
-        default: feature/android-3.0-editorial-ui
+        default: feature/android-3.0.1-ui-polish
         type: string
       version_name:
         description: Optional semantic version (defaults to the next patch release)
@@ -90,7 +91,7 @@ jobs:
           SOURCE_REF: ${{ inputs.source_ref }}
         run: |
           set -euo pipefail
-          SOURCE_REF="${SOURCE_REF:-feature/android-3.0-editorial-ui}"
+          SOURCE_REF="${SOURCE_REF:-feature/android-3.0.1-ui-polish}"
           if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
             echo "::error::SOURCE_REPO_TOKEN is missing."
             exit 1
@@ -549,7 +550,7 @@ jobs:
       - name: Set next Android version and attach persistent signing config
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         env:
-          REQUESTED_VERSION_NAME: ${{ inputs.version_name || (github.event_name == 'push' && '3.00.00') || '' }}
+          REQUESTED_VERSION_NAME: ${{ inputs.version_name || '' }}
           FIREBASE_ANDROID_APP_ID: '1:138745053550:android:61dbad756648f8610ac17f'
         run: |
           set -euo pipefail
