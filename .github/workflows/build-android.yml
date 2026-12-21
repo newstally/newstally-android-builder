@@ -1,3 +1,4 @@
+# 2026-12-21: refresh the native reader palette assertions for the approved deep-charcoal editorial theme.
 # 2026-12-21: release NewsTally 3.00.02 with the user-approved editorial Home and immersive dark article layout.
 # 2026-12-21: accept and preserve zero-padded release versions when incrementing patch version.
 # 2026-12-21: compact floating dock, unify edge-to-edge surfaces and publish NewsTally 3.00.01 UI polish.
@@ -366,8 +367,8 @@ jobs:
           grep -Fq 'searchFocusRequester.requestFocus()' "$APP_UI"
           grep -Fq 'BasicTextField(' "$APP_UI"
           grep -Fq 'background = Color(0xFFF8F9FA)' "$THEME"
-          grep -Fq 'background = Color(0xFF121212)' "$THEME"
-          grep -Fq 'surface = Color(0xFF1C1C1E)' "$THEME"
+          grep -Fq 'background = Color(0xFF0B0F14)' "$THEME"
+          grep -Fq 'surface = Color(0xFF121821)' "$THEME"
           grep -Fq 'NativeProfileHub(onOpen = onOpenDestination)' "$APP_UI"
           grep -Fq 'Icons.Filled.Person' "$APP_UI"
           grep -Fq 'repository.cachedHomeFeed(requestedCategory)' "$APP_UI"
