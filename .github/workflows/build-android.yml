@@ -1,3 +1,4 @@
+# 2026-12-21: verify the floating overlay dock and theme-adaptive reader for NewsTally 3.00.03.
 # 2026-12-21: refresh the native reader palette assertions for the approved deep-charcoal editorial theme.
 # 2026-12-21: release NewsTally 3.00.02 with the user-approved editorial Home and immersive dark article layout.
 # 2026-12-21: accept and preserve zero-padded release versions when incrementing patch version.
@@ -183,6 +184,18 @@ jobs:
           grep -Fq 'colorScheme.onSurface' "$WORDMARK"
           grep -Fq 'colorScheme.secondary' "$WORDMARK"
           grep -Fq 'CompactBottomNavigation' "$APP_UI"
+          grep -Fq 'modifier = Modifier.align(Alignment.BottomCenter)' "$APP_UI"
+          grep -Fq 'val dockFill = if (darkSurface)' "$APP_UI"
+          grep -Fq 'navigationBarsPadding()' "$APP_UI"
+          grep -Fq 'MaterialTheme.colorScheme.background.luminance()' "$APP_UI"
+          if grep -Fq 'bottomBar = {' "$APP_UI"; then
+            echo "::error::Floating navigation must overlay page content, not reserve a Scaffold bottom bar."
+            exit 1
+          fi
+          if grep -Fq 'NewsTallyTheme(themeMode = "dark")' "$APP_UI"; then
+            echo "::error::Article reader must honor the selected Light/Dark/System theme."
+            exit 1
+          fi
           grep -Fq 'HomeCategoryTab' "$APP_UI"
           grep -Fq 'animateFloatAsState' "$APP_UI"
           grep -Fq 'modifier = Modifier.width(280.dp)' "$APP_UI"
