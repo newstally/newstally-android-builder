@@ -1,3 +1,4 @@
+# 2026-12-22: release Android 15+ autheNT local encrypted password vault and Android Autofill in NewsTally 3.00.04.
 # 2026-12-21: verify the floating overlay dock and theme-adaptive reader for NewsTally 3.00.03.
 # 2026-12-21: refresh the native reader palette assertions for the approved deep-charcoal editorial theme.
 # 2026-12-21: release NewsTally 3.00.02 with the user-approved editorial Home and immersive dark article layout.
@@ -40,7 +41,7 @@ on:
       source_ref:
         description: Private NewsTally native Kotlin branch or tag
         required: true
-        default: feature/android-3.0.1-ui-polish
+        default: feature/authent-native-android15
         type: string
       version_name:
         description: Optional semantic version (defaults to the next patch release)
@@ -95,7 +96,7 @@ jobs:
           SOURCE_REF: ${{ inputs.source_ref }}
         run: |
           set -euo pipefail
-          SOURCE_REF="${SOURCE_REF:-feature/android-3.0.1-ui-polish}"
+          SOURCE_REF="${SOURCE_REF:-feature/authent-native-android15}"
           if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
             echo "::error::SOURCE_REPO_TOKEN is missing."
             exit 1
@@ -117,6 +118,49 @@ jobs:
           echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
           echo "Verified Kotlin-only native source: $SOURCE_REF ($SOURCE_SHA)"
+
+      - name: Verify autheNT Android 15+ vault and Autofill integration
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          STORE="app/src/main/java/in/newstally/app/security/AutheNTVaultStore.kt"
+          CSV="app/src/main/java/in/newstally/app/security/AutheNTCsv.kt"
+          AUTOFILL="app/src/main/java/in/newstally/app/security/AutheNTAutofillService.kt"
+          UNLOCK="app/src/main/java/in/newstally/app/security/AutheNTAutofillUnlockActivity.kt"
+          VAULT_UI="app/src/main/java/in/newstally/app/ui/NativeAutheNTVaultScreen.kt"
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          PROFILE_HUB="app/src/main/java/in/newstally/app/ui/NativeProfileHub.kt"
+          MANIFEST="app/src/main/AndroidManifest.xml"
+          test -s "$STORE"
+          test -s "$CSV"
+          test -s "$AUTOFILL"
+          test -s "$UNLOCK"
+          test -s "$VAULT_UI"
+          grep -Fq 'noBackupFilesDir' "$STORE"
+          grep -Fq 'AES-256-GCM' "$STORE"
+          grep -Fq 'PBKDF2-HMAC-SHA256' "$STORE"
+          grep -Fq 'KDF_ITERATIONS = 600_000' "$STORE"
+          grep -Fq 'AutheNTVaultStore' "$VAULT_UI"
+          grep -Fq 'AutheNTCsv.parse' "$VAULT_UI"
+          grep -Fq 'AutheNTCsv.merge' "$VAULT_UI"
+          grep -Fq 'AutheNTCsv.export' "$VAULT_UI"
+          grep -Fq 'Build.VERSION.SDK_INT >= 35' "$VAULT_UI"
+          grep -Fq 'tab == AppTab.AUTHENT' "$APP_UI"
+          grep -Fq 'NativeAutheNTVaultScreen(activity)' "$APP_UI"
+          grep -Fq 'autheNT Password Manager' "$APP_UI"
+          grep -Fq 'autheNT Password Manager' "$PROFILE_HUB"
+          grep -Fq 'AutheNTAutofillService' "$MANIFEST"
+          grep -Fq 'AutheNTAutofillUnlockActivity' "$MANIFEST"
+          grep -Fq 'BIND_AUTOFILL_SERVICE' "$MANIFEST"
+          test -s app/src/main/res/values/authent.xml
+          test -s app/src/main/res/values-v35/authent.xml
+          test -s app/src/main/res/xml/authent_autofill_service.xml
+          grep -Fq 'AutheNTCsvTest' app/src/test/java/in/newstally/app/security/AutheNTCsvTest.kt
+          if grep -Eq 'Firebase|Firestore|Cloudflare|OkHttp|https?://' "$STORE"; then
+            echo "::error::The autheNT vault storage layer must not call cloud or network services."
+            exit 1
+          fi
+          echo "Verified Android 15-only UI, no-backup local AES-256-GCM vault, CSV import/merge/export, and Android Autofill provider registration."
 
       - name: Verify WorkManager startup recovery wiring
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
