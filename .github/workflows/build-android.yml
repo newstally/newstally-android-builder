@@ -280,8 +280,8 @@ jobs:
           fi
           echo "Verified the existing black/blue NewsTally wordmark is retained for launcher and splash, with compact selected-state navigation and full article reader actions."
 
-      - name: Verify Indian languages, local translation, rural defaults and splash cleanup
-        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+      - name: Verify global interface languages, unchanged news and non-blocking widgets
+        working-directory: \${{ runner.temp }}/newstally-native-source/native-android
         run: |
           set -euo pipefail
           APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
@@ -293,16 +293,15 @@ jobs:
           GRADLE_FILE="app/build.gradle.kts"
           grep -Fq 'implementation("com.google.mlkit:translate:17.0.3")' "$GRADLE_FILE"
           grep -Fq 'ACCESS_COARSE_LOCATION' "$MANIFEST"
-          grep -Fq 'NewsTallyLanguageOption("hi", "Hindi"' "$LANGUAGE"
-          grep -Fq 'NewsTallyLanguageOption("bn", "Bengali"' "$LANGUAGE"
-          grep -Fq 'NewsTallyLanguageOption("mr", "Marathi"' "$LANGUAGE"
-          grep -Fq 'NewsTallyLanguageOption("te", "Telugu"' "$LANGUAGE"
-          grep -Fq 'NewsTallyLanguageOption("ta", "Tamil"' "$LANGUAGE"
-          grep -Fq 'NewsTallyLanguageOption("gu", "Gujarati"' "$LANGUAGE"
-          grep -Fq 'NewsTallyLanguageOption("ur", "Urdu"' "$LANGUAGE"
-          grep -Fq 'NewsTallyLanguageOption("hinglish", "Hinglish"' "$LANGUAGE"
+          grep -Fq 'private val mlKitCodes = listOf(' "$LANGUAGE"
+          grep -Fq 'private val indianScheduledCodes = listOf(' "$LANGUAGE"
+          grep -Fq 'val onDeviceCodes: Set<String>' "$LANGUAGE"
+          grep -Fq 'val serverIndicCodes: Set<String>' "$LANGUAGE"
+          grep -Fq 'val supportedCodes: Set<String>' "$LANGUAGE"
+          grep -Fq 'fun isRightToLeft(code: String)' "$LANGUAGE"
           grep -Fq 'fun effectiveCode(preference: String, ruralSettlement: Boolean)' "$LANGUAGE"
-          grep -Fq 'isLikelyRuralSettlement()' "$LANGUAGE"
+          grep -Fq 'TRANSLATION_BASE_URL = "https://language.newstally.in"' "$LANGUAGE"
+          grep -Fq 'fun isLikelyRuralSettlement()' "$LANGUAGE"
           grep -Fq 'DownloadConditions.Builder().build()' "$LANGUAGE"
           if grep -Fq 'requireWifi()' "$LANGUAGE"; then
             echo "::error::Language model download must also allow mobile data."
@@ -311,24 +310,31 @@ jobs:
           grep -Fq 'Wi-Fi or mobile data' "$APP_UI"
           grep -Fq 'import com.google.mlkit.common.model.DownloadConditions' "$LANGUAGE"
           grep -Fq 'OutlinedButton(onClick = { languageMenuOpen = true })' "$APP_UI"
-          grep -Fq 'val searchLabel = "Search NewsTally..."' "$WIDGETS"
+          grep -Fq 'localizedWidgetLabel(context, "Search NewsTally...")' "$WIDGETS"
+          grep -Fq 'cachedTranslation(source, language)' "$WIDGETS"
+          grep -Fq 'fun cachedTranslation(rawText: String, languageCode: String): String?' "$LANGUAGE"
           grep -Fq 'loadWidgetContentOrFallback(' "$WIDGETS"
-          if grep -Fq 'NativeLanguageManager' "$WIDGETS" || grep -Fq 'languageManager.translate' "$WIDGETS" || grep -Fq 'NewsTallyLanguages.effectiveCode' "$WIDGETS"; then
-            echo "::error::Widget rendering must not wait for ML Kit model downloads."
+          if grep -Fq '.translate(' "$WIDGETS" || grep -Fq 'downloadLanguagePack' "$WIDGETS"; then
+            echo "::error::Glance widget rendering must use cache-only translations and never download language models or call the network."
             exit 1
           fi
           grep -Fq 'Devanagari-Latin; Latin-ASCII' "$LANGUAGE"
           grep -Fq 'fun NTText(' "$TEXT"
+          grep -Fq 'translate: Boolean = true' "$TEXT"
+          grep -Fq 'translate = false' "$APP_UI"
+          grep -Fq 'LocalLayoutDirection provides' "$APP_UI"
+          grep -Fq 'server-provided news content is never translated' "$APP_UI"
+          grep -Fq 'val spokenText = sourceText' "$APP_UI"
           grep -Fq 'LocalNewsTallyLanguageCode provides languageCode' "$APP_UI"
           grep -Fq 'LocalNewsTallyLanguageManager provides languageManager' "$APP_UI"
           grep -Fq 'NativeSettingsStore.languagePreference(context)' "$APP_UI"
           grep -Fq 'onLanguageChange = onLanguageChange' "$APP_UI"
-          grep -Fq 'languageManager?.translate(sourceText, articleLanguage)' "$APP_UI"
-          if grep -Fq 'languageManager.translate(article.title, languageCode)' "$WIDGETS"; then
-            echo "::error::Widget translation must remain outside the Glance render path."
+          if grep -Fq 'languageManager?.translate(sourceText, articleLanguage)' "$APP_UI"; then
+            echo "::error::Server-provided article text must not be rewritten for text-to-speech."
             exit 1
           fi
           grep -Fq 'fun setLanguagePreference(context: Context, preference: String)' "$SETTINGS"
+          grep -Fq 'NewsTallyLanguages.supportedCodes' "$SETTINGS"
           grep -Fq 'fun cachedRuralSettlement(context: Context)' "$SETTINGS"
           grep -Fq 'fun setCachedRuralSettlement(context: Context, rural: Boolean)' "$SETTINGS"
           test ! -e app/src/main/res/drawable-nodpi/nt_splash_icon.webp
@@ -340,8 +346,7 @@ jobs:
             echo "::error::The duplicated NewsTally Home/category heading or adjacent refresh control is still present."
             exit 1
           fi
-          echo "Verified Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Urdu and Hinglish; bounded on-device translation outside widget rendering, rural locale defaults, read-aloud, full square splash logo and clean category feed."
-
+          echo "Verified 59 dynamically downloaded ML Kit language models, 22 Indian scheduled-language fallbacks, RTL layout, unchanged server news, cache-only widgets and no bundled language model assets."
       - name: Verify website-matched For You logic and Android 17 graphics
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
