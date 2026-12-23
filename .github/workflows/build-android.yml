@@ -29,6 +29,7 @@
 # 2026-12-20: fix For You AI-search imports, trending topic typing and bounded set history before release.
 # 2026-12-20: route tapped FCM alerts to the native Notifications inbox.
 # 2026-12-23: validate NTM Design 1.0.0 Android editorial UI branch.
+# 2026-12-23: rerun after correcting the flattened Profile section wrapper.
 name: Build NewsTally APK (free public runner)
 
 on:
