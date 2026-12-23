@@ -1,3 +1,4 @@
+# 2026-12-23: build and verify NewsTally's expanded multilingual UI while keeping ML Kit model packs out of the APK.
 # 2026-12-22: rerun Kotlin compilation after the autheNT Autofill unlock EditText API fix; release only after tests pass.
 # 2026-12-21: verify the floating overlay dock and theme-adaptive reader for NewsTally 3.00.03.
 # 2026-12-21: refresh the native reader palette assertions for the approved deep-charcoal editorial theme.
