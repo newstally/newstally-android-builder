@@ -1,3 +1,1 @@
-Deploy latest verified NewsTally production bundle.
-
-Verified Chrome-UA endpoint checks; rerun production deploy confirmation.
+Deploy latest NewsTally main after Liquid Glass UI, scheduled publishing fallback and FCM backend changes.
