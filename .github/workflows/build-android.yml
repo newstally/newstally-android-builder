@@ -1,5 +1,6 @@
 # 2026-12-23: build and verify NewsTally's expanded multilingual UI while keeping ML Kit model packs out of the APK.
 # 2026-12-23: release the permission-safe inbox and one-minute all-news FCM delivery from the current NTM source.
+# 2026-12-23: show push headlines only and open the exact main/Live News article on tap.
 # 2026-12-22: rerun Kotlin compilation after the autheNT Autofill unlock EditText API fix; release only after tests pass.
 # 2026-12-21: verify the floating overlay dock and theme-adaptive reader for NewsTally 3.00.03.
 # 2026-12-21: refresh the native reader palette assertions for the approved deep-charcoal editorial theme.
@@ -525,6 +526,9 @@ jobs:
           VIDEO_TESTS="app/src/test/java/in/newstally/app/data/NativeVideoIntelligenceTest.kt"
           PUSH_SERVICE="app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt"
           PUSH_MANAGER="app/src/main/java/in/newstally/app/notifications/NativePushManager.kt"
+          PUSH_DESTINATION="app/src/main/java/in/newstally/app/notifications/NewsTallyNotificationDestination.kt"
+          PUSH_DESTINATION_TESTS="app/src/test/java/in/newstally/app/notifications/NewsTallyNotificationDestinationTest.kt"
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
           DAYBOOK="app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt"
           SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
           grep -Fq 'androidx.media3:media3-exoplayer:1.11.1' "$GRADLE_FILE"
@@ -546,7 +550,17 @@ jobs:
           grep -Fq 'FirebaseMessaging.getInstance().token' "$PUSH_MANAGER"
           grep -Fq 'addOnFailureListener' "$PUSH_MANAGER"
           grep -Fq 'NativeNotificationStore.add' "$PUSH_SERVICE"
-          grep -Fq 'NativePushManager.unregister' app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
+          grep -Fq 'NewsTallyNotificationDestination.resolve' "$PUSH_SERVICE"
+          grep -Fq 'setContentTitle(title)' "$PUSH_SERVICE"
+          grep -Fq 'if (body.isNotBlank())' "$PUSH_SERVICE"
+          grep -Fq 'builder.setContentText(body)' "$PUSH_SERVICE"
+          test -s "$PUSH_DESTINATION"
+          test -s "$PUSH_DESTINATION_TESTS"
+          grep -Fq 'repository.articleDetails(id).article' "$APP_UI"
+          grep -Fq 'repository.articleDetails(id, isLiveNews = true).article' "$APP_UI"
+          grep -Fq 'mainNewsNotificationOpensExactArticle' "$PUSH_DESTINATION_TESTS"
+          grep -Fq 'liveNewsNotificationOpensExactLiveArticle' "$PUSH_DESTINATION_TESTS"
+          grep -Fq 'NativePushManager.unregister' "$APP_UI"
           grep -Fq 'fun NativeDaybookScreen(' "$DAYBOOK"
           grep -Fq 'AppTab.DAYBOOK -> NativeDaybookScreen(repository)' app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
           grep -Fq 'AskNewsTallyScreen(repository, ' app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt || grep -Fq 'repository.askNewsTally(cleanQuestion, history)' app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
