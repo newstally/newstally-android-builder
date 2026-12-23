@@ -289,6 +289,9 @@ jobs:
           TEXT="app/src/main/java/in/newstally/app/ui/NewsTallyText.kt"
           SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
           WIDGETS="app/src/main/java/in/newstally/app/widgets/NewsTallyWidgets.kt"
+          SUPPORT_UI="app/src/main/java/in/newstally/app/ui/NativeSupportScreens.kt"
+          MORE_UI="app/src/main/java/in/newstally/app/ui/NativeMoreFeatureScreens.kt"
+          VAULT_UI="app/src/main/java/in/newstally/app/ui/NativeAutheNTVaultScreen.kt"
           MANIFEST="app/src/main/AndroidManifest.xml"
           GRADLE_FILE="app/build.gradle.kts"
           grep -Fq 'implementation("com.google.mlkit:translate:17.0.3")' "$GRADLE_FILE"
@@ -337,6 +340,20 @@ jobs:
           grep -Fq 'NewsTallyLanguages.supportedCodes' "$SETTINGS"
           grep -Fq 'fun cachedRuralSettlement(context: Context)' "$SETTINGS"
           grep -Fq 'fun setCachedRuralSettlement(context: Context, rural: Boolean)' "$SETTINGS"
+          grep -Fq 'NTText("NewsTally Help Centre"' "$SUPPORT_UI"
+          grep -Fq 'NTText("Weather"' "$MORE_UI"
+          grep -Fq 'NTText("Password Manager' "$VAULT_UI"
+          grep -Fq 'NTText(entry.name, translate = false' "$VAULT_UI"
+          grep -Fq 'NTText(entry.url, translate = false' "$VAULT_UI"
+          grep -Fq 'NTText(entry.username, translate = false' "$VAULT_UI"
+          grep -Fq 'translate = false' "$SUPPORT_UI"
+          grep -Fq 'translate = false' "$MORE_UI"
+          grep -Fq 'notice.title, translate = false' "$APP_UI"
+          grep -Fq 'notice.body, translate = false' "$APP_UI"
+          if grep -Eq '(^|[^[:alnum:]_])Text[[:space:]]*\(' "$SUPPORT_UI" "$MORE_UI" "$VAULT_UI"; then
+            echo "::error::All visible Help/About, Weather/Alerts and autheNT labels must use the shared localized text component."
+            exit 1
+          fi
           test ! -e app/src/main/res/drawable-nodpi/nt_splash_icon.webp
           if grep -R -Fq 'nt_splash_icon' app/src/main; then
             echo "::error::Legacy red splash asset is still referenced by Android resources or UI."
