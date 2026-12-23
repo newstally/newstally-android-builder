@@ -303,7 +303,7 @@ jobs:
           grep -Fq 'OutlinedButton(onClick = { languageMenuOpen = true })' "$APP_UI"
           grep -Fq 'val searchLabel = "Search NewsTally..."' "$WIDGETS"
           grep -Fq 'loadWidgetContentOrFallback(' "$WIDGETS"
-          if grep -Eq 'NativeLanguageManager|languageManager\\.translate|NewsTallyLanguages\\.effectiveCode' "$WIDGETS"; then
+          if grep -Fq 'NativeLanguageManager' "$WIDGETS" || grep -Fq 'languageManager.translate' "$WIDGETS" || grep -Fq 'NewsTallyLanguages.effectiveCode' "$WIDGETS"; then
             echo "::error::Widget rendering must not wait for ML Kit model downloads."
             exit 1
           fi
