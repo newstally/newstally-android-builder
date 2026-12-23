@@ -97,7 +97,7 @@ jobs:
           SOURCE_REF: ${{ inputs.source_ref }}
         run: |
           set -euo pipefail
-          SOURCE_REF="${SOURCE_REF:-fix/android-widget-infinite-loader}"
+          SOURCE_REF="${SOURCE_REF:-feature/ntm-design-v1}"
           if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
             echo "::error::SOURCE_REPO_TOKEN is missing."
             exit 1
