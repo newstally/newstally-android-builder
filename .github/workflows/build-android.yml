@@ -31,6 +31,7 @@
 # 2026-12-20: route tapped FCM alerts to the native Notifications inbox.
 # 2026-12-23: validate NTM Design 1.0.0 Android editorial UI branch.
 # 2026-12-23: rerun after correcting the flattened Profile section wrapper.
+# 2026-12-23: rebuild from the latest complete multilingual UI source revision.
 name: Build NewsTally APK (free public runner)
 
 on:
