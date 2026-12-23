@@ -28,6 +28,7 @@
 # 2026-12-20: capture detailed Gradle diagnostics for native Android compile/test failures.
 # 2026-12-20: fix For You AI-search imports, trending topic typing and bounded set history before release.
 # 2026-12-20: route tapped FCM alerts to the native Notifications inbox.
+# 2026-12-23: validate NTM Design 1.0.0 Android editorial UI branch.
 name: Build NewsTally APK (free public runner)
 
 on:
@@ -41,7 +42,7 @@ on:
       source_ref:
         description: Private NewsTally native Kotlin branch or tag
         required: true
-        default: fix/android-widget-infinite-loader
+        default: feature/ntm-design-v1
         type: string
       version_name:
         description: Optional semantic version (defaults to the next patch release)
@@ -229,8 +230,15 @@ jobs:
           grep -Fq 'colorScheme.secondary' "$WORDMARK"
           grep -Fq 'CompactBottomNavigation' "$APP_UI"
           grep -Fq 'modifier = Modifier.align(Alignment.BottomCenter)' "$APP_UI"
-          grep -Fq 'val dockFill = if (darkSurface)' "$APP_UI"
-          grep -Fq '.padding(horizontal = 24.dp, vertical = 7.dp)' "$APP_UI"
+          grep -Fq 'NtmIconAction' "$APP_UI"
+          grep -Fq 'NtmCategoryTab' "$APP_UI"
+          grep -Fq 'NtmDivider' "$APP_UI"
+          grep -Fq 'NtmSectionHeading' "$APP_UI"
+          grep -Fq 'Column(' "$APP_UI"
+          if grep -Fq 'val dockFill = if (darkSurface)' "$APP_UI" || grep -Fq 'shadowElevation = 20.dp' "$APP_UI"; then
+            echo "::error::Legacy floating glass dock must not return in the editorial NTM navigation."
+            exit 1
+          fi
           grep -Fq 'MaterialTheme.colorScheme.background.luminance()' "$APP_UI"
           if grep -Fq 'bottomBar = {' "$APP_UI"; then
             echo "::error::Floating navigation must overlay page content, not reserve a Scaffold bottom bar."
@@ -399,7 +407,21 @@ jobs:
           WIDGETS="app/src/main/java/in/newstally/app/widgets/NewsTallyWidgets.kt"
           WIDGET_SETTINGS="app/src/main/java/in/newstally/app/ui/NativeWidgetSettingsScreen.kt"
           THEME="app/src/main/java/in/newstally/app/ui/NewsTallyTheme.kt"
-          grep -Fq "repository.trendingSearches" "$APP_UI"
+          NTM_THEME="ntm-design/src/main/java/in/newstally/ntmdesign/NtmDesignTheme.kt"
+          NTM_COMPONENTS="ntm-design/src/main/java/in/newstally/ntmdesign/NtmComponents.kt"
+          grep -Fq 'implementation(project(":ntm-design"))' app/build.gradle.kts
+          grep -Fq 'include(":app", ":ntm-design")' settings.gradle.kts
+          grep -Fq 'NtmDesignTheme(mode = themeMode, content = content)' "$THEME"
+          grep -Fq 'const val NtmDesignVersion = "1.0.0"' "$NTM_THEME"
+          grep -Fq 'background = NtmColors.LightCanvas' "$NTM_THEME"
+          grep -Fq 'background = NtmColors.DarkCanvas' "$NTM_THEME"
+          grep -Fq 'surface = NtmColors.DarkSurface' "$NTM_THEME"
+          grep -Fq 'fun NtmIconAction(' "$NTM_COMPONENTS"
+          grep -Fq 'fun NtmCategoryTab(' "$NTM_COMPONENTS"
+          grep -Fq 'fun NtmSectionHeading(' "$NTM_COMPONENTS"
+          grep -Fq 'fun NtmDivider(' "$NTM_COMPONENTS"
+          grep -Fq '"version": "1.0.0"' ../ntm-design/tokens/ntm.tokens.json
+          grep -Fq 'repository.trendingSearches' "$APP_UI"
           grep -Fq "repository.search(clean, offset = 0, limit = 50)" "$APP_UI"
           grep -Fq "nextOffset" "$APP_UI"
           grep -Fq "SearchResultsPage" "$MODELS"
@@ -430,9 +452,6 @@ jobs:
           grep -Fq 'onClick = { onSelect(label) }' "$APP_UI"
           grep -Fq 'searchFocusRequester.requestFocus()' "$APP_UI"
           grep -Fq 'BasicTextField(' "$APP_UI"
-          grep -Fq 'background = Color(0xFFF0F5FC)' "$THEME"
-          grep -Fq 'background = Color(0xFF0A1220)' "$THEME"
-          grep -Fq 'surface = Color(0xE31A293D)' "$THEME"
           grep -Fq 'NativeProfileHub(onOpen = onOpenDestination)' "$APP_UI"
           grep -Fq 'Icons.Filled.Person' "$APP_UI"
           grep -Fq 'repository.cachedHomeFeed(requestedCategory)' "$APP_UI"
