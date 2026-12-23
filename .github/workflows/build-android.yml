@@ -1,4 +1,5 @@
 # 2026-12-23: build and verify NewsTally's expanded multilingual UI while keeping ML Kit model packs out of the APK.
+# 2026-12-23: release the permission-safe inbox and one-minute all-news FCM delivery from the current NTM source.
 # 2026-12-22: rerun Kotlin compilation after the autheNT Autofill unlock EditText API fix; release only after tests pass.
 # 2026-12-21: verify the floating overlay dock and theme-adaptive reader for NewsTally 3.00.03.
 # 2026-12-21: refresh the native reader palette assertions for the approved deep-charcoal editorial theme.
@@ -100,7 +101,7 @@ jobs:
           SOURCE_REF: ${{ inputs.source_ref }}
         run: |
           set -euo pipefail
-          SOURCE_REF="${SOURCE_REF:-17e6edcd18b12e87df7818158209f4a06354b6fa}"
+          SOURCE_REF="${SOURCE_REF:-feature/ntm-design-v1}"
           if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
             echo "::error::SOURCE_REPO_TOKEN is missing."
             exit 1
