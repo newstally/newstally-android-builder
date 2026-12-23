@@ -511,7 +511,9 @@ jobs:
           grep -Fq 'androidx.media3:media3-exoplayer:1.11.1' "$GRADLE_FILE"
           grep -Fq 'androidx.media3:media3-ui:1.11.1' "$GRADLE_FILE"
           grep -Fq 'NativeVideoPlayer(' "$DISCOVERY"
-          grep -Fq 'NativeVideoIntelligence.rank(' "$DISCOVERY"
+          # NTquick is the approved text-first short-news feed. Native Media3 playback
+          # remains covered by the dedicated Videos library and player checks above.
+          grep -Fq 'repository.shortFeed(apiCategory)' "$DISCOVERY"
           grep -Fq 'if (exoPlayer.playbackState == Player.STATE_IDLE) exoPlayer.prepare()' "$PLAYER"
           grep -Fq 'Lifecycle.Event.ON_PAUSE' "$PLAYER"
           grep -Fq 'NativeMediaCache.dataSourceFactory(context)' "$PLAYER"
