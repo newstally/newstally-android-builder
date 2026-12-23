@@ -1,3 +1,4 @@
 Deploy latest NewsTally main after Liquid Glass UI, scheduled publishing fallback and FCM backend changes.
 NewsTally notification delivery: install the one-minute all-news FCM poller and repair the permission-safe broadcast inbox.
 Refresh deployment with cache-busting main-feed polling for the scheduled FCM notification sender.
+Refresh NewsTally production push payload: headline-only notification with article ID deep-link routing.
