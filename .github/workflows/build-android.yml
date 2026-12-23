@@ -301,8 +301,12 @@ jobs:
           grep -Fq 'Wi-Fi or mobile data' "$APP_UI"
           grep -Fq 'import com.google.mlkit.common.model.DownloadConditions' "$LANGUAGE"
           grep -Fq 'OutlinedButton(onClick = { languageMenuOpen = true })' "$APP_UI"
-          grep -Fq 'val viewMoreLabel = languageManager.translate' "$WIDGETS"
-          grep -Fq 'val refreshLabel = languageManager.translate' "$WIDGETS"
+          grep -Fq 'val searchLabel = "Search NewsTally..."' "$WIDGETS"
+          grep -Fq 'loadWidgetContentOrFallback(' "$WIDGETS"
+          if grep -Eq 'NativeLanguageManager|languageManager\\.translate|NewsTallyLanguages\\.effectiveCode' "$WIDGETS"; then
+            echo "::error::Widget rendering must not wait for ML Kit model downloads."
+            exit 1
+          fi
           grep -Fq 'Devanagari-Latin; Latin-ASCII' "$LANGUAGE"
           grep -Fq 'fun NTText(' "$TEXT"
           grep -Fq 'LocalNewsTallyLanguageCode provides languageCode' "$APP_UI"
@@ -310,8 +314,10 @@ jobs:
           grep -Fq 'NativeSettingsStore.languagePreference(context)' "$APP_UI"
           grep -Fq 'onLanguageChange = onLanguageChange' "$APP_UI"
           grep -Fq 'languageManager?.translate(sourceText, articleLanguage)' "$APP_UI"
-          grep -Fq 'NewsTallyLanguages.effectiveCode(preference, rural)' "$WIDGETS"
-          grep -Fq 'languageManager.translate(article.title, languageCode)' "$WIDGETS"
+          if grep -Fq 'languageManager.translate(article.title, languageCode)' "$WIDGETS"; then
+            echo "::error::Widget translation must remain outside the Glance render path."
+            exit 1
+          fi
           grep -Fq 'fun setLanguagePreference(context: Context, preference: String)' "$SETTINGS"
           grep -Fq 'fun cachedRuralSettlement(context: Context)' "$SETTINGS"
           grep -Fq 'fun setCachedRuralSettlement(context: Context, rural: Boolean)' "$SETTINGS"
@@ -324,7 +330,7 @@ jobs:
             echo "::error::The duplicated NewsTally Home/category heading or adjacent refresh control is still present."
             exit 1
           fi
-          echo "Verified Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Urdu and Hinglish; on-device translation over Wi-Fi/mobile data, rural locale defaults, translated widgets/read-aloud, full square splash logo and clean category feed."
+          echo "Verified Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Urdu and Hinglish; bounded on-device translation outside widget rendering, rural locale defaults, read-aloud, full square splash logo and clean category feed."
 
       - name: Verify website-matched For You logic and Android 17 graphics
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
@@ -417,6 +423,7 @@ jobs:
           grep -Fq 'article:' "$WIDGETS"
           grep -Fq 'actionRunCallback<RefreshLatestWidgetAction>()' "$WIDGETS"
           grep -Fq 'NativeSettingsStore.widgetArticleCount' "$WIDGETS"
+          grep -Fq 'loadWidgetContentOrFallback(' "$WIDGETS"
           grep -Fq 'fun setWidgetArticleCount(context: Context, count: Int)' "$SETTINGS"
           grep -Fq 'NewsTallyLatestWidget().updateAll(appContext)' "$WIDGET_SETTINGS"
           grep -Fq 'import androidx.glance.appwidget.updateAll' "$WIDGET_SETTINGS"
@@ -530,6 +537,12 @@ jobs:
           grep -Fq 'cachedHomeFeed("All")' "$WIDGETS"
           grep -Fq 'NativeWidgetRefreshWorker.schedule(applicationContext)' "app/src/main/java/in/newstally/app/MainActivity.kt"
           grep -Fq 'NativeWidgetRefreshWorker' "$WIDGET_WORKER"
+          grep -Fq 'withTimeout(25_000L)' "$WIDGET_WORKER"
+          grep -Fq 'setRequiredNetworkType(NetworkType.CONNECTED)' "$WIDGET_WORKER"
+          grep -Fq 'override fun onEnabled(context: Context)' "$WIDGETS"
+          grep -Fq 'NativeWidgetRefreshWorker.schedule(context)' "$WIDGETS"
+          grep -Fq 'override fun onDisabled(context: Context)' "$WIDGETS"
+          grep -Fq 'NativeWidgetRefreshWorker.cancel(context)' "$WIDGETS"
           grep -Fq 'NativeLanguageDownloadWorker.enqueue(context' "$APP_UI"
           grep -Fq 'NativeLanguageDownloadWorker.pause(context)' "$APP_UI"
           grep -Fq 'NativeLanguageDownloadWorker.canShowDownloadNotifications(context)' "$APP_UI"
