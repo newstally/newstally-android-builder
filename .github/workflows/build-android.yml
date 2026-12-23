@@ -281,7 +281,7 @@ jobs:
           echo "Verified the existing black/blue NewsTally wordmark is retained for launcher and splash, with compact selected-state navigation and full article reader actions."
 
       - name: Verify global interface languages, unchanged news and non-blocking widgets
-        working-directory: \${{ runner.temp }}/newstally-native-source/native-android
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
           set -euo pipefail
           APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
