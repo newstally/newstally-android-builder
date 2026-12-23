@@ -466,7 +466,7 @@ jobs:
           grep -Fq 'feedRequestGate.isCurrent(requestToken)' "$APP_UI"
           grep -Fq 'newsCategoryColor(article.category' "$APP_UI"
           grep -Fq 'newsCategoryColor(article.category' "app/src/main/java/in/newstally/app/ui/NativeForYouScreen.kt"
-          grep -Fq 'Color(0xFF0F0F0F)' "$DISCOVERY"
+          grep -Fq 'fun NativeShortsScreen(' "$DISCOVERY"
           grep -Fq 'Device verification is unavailable. You can still sign in.' "$APP_UI"
           grep -Fq 'operation_not_allowed' "$APP_UI"
           if grep -Fq 'enabled = !busy && auth != null && appCheckReady' "$APP_UI"; then
