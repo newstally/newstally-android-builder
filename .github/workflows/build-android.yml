@@ -100,7 +100,7 @@ jobs:
           SOURCE_REF: ${{ inputs.source_ref }}
         run: |
           set -euo pipefail
-          SOURCE_REF="${SOURCE_REF:-2860aff582ef9a3a1c8aae88ffc286ed7b27caeb}"
+          SOURCE_REF="${SOURCE_REF:-f654165ad02b5073fe0b303129ad5c27afdefd3e}"
           if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
             echo "::error::SOURCE_REPO_TOKEN is missing."
             exit 1
