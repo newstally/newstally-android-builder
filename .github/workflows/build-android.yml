@@ -41,7 +41,7 @@ on:
       source_ref:
         description: Private NewsTally native Kotlin branch or tag
         required: true
-        default: feature/authent-native-android15
+        default: fix/android-widget-infinite-loader
         type: string
       version_name:
         description: Optional semantic version (defaults to the next patch release)
@@ -96,7 +96,7 @@ jobs:
           SOURCE_REF: ${{ inputs.source_ref }}
         run: |
           set -euo pipefail
-          SOURCE_REF="${SOURCE_REF:-feature/authent-native-android15}"
+          SOURCE_REF="${SOURCE_REF:-fix/android-widget-infinite-loader}"
           if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
             echo "::error::SOURCE_REPO_TOKEN is missing."
             exit 1
@@ -430,9 +430,9 @@ jobs:
           grep -Fq 'onClick = { onSelect(label) }' "$APP_UI"
           grep -Fq 'searchFocusRequester.requestFocus()' "$APP_UI"
           grep -Fq 'BasicTextField(' "$APP_UI"
-          grep -Fq 'background = Color(0xFFF8F9FA)' "$THEME"
-          grep -Fq 'background = Color(0xFF0B0F14)' "$THEME"
-          grep -Fq 'surface = Color(0xFF121821)' "$THEME"
+          grep -Fq 'background = Color(0xFFF0F5FC)' "$THEME"
+          grep -Fq 'background = Color(0xFF0A1220)' "$THEME"
+          grep -Fq 'surface = Color(0xE31A293D)' "$THEME"
           grep -Fq 'NativeProfileHub(onOpen = onOpenDestination)' "$APP_UI"
           grep -Fq 'Icons.Filled.Person' "$APP_UI"
           grep -Fq 'repository.cachedHomeFeed(requestedCategory)' "$APP_UI"
