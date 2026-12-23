@@ -1,1 +1,2 @@
 Deploy latest NewsTally main after Liquid Glass UI, scheduled publishing fallback and FCM backend changes.
+NewsTally notification delivery: install the one-minute all-news FCM poller and repair the permission-safe broadcast inbox.
