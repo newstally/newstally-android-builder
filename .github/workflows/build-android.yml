@@ -131,29 +131,60 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import re
+          import xml.etree.ElementTree as ET
           from pathlib import Path
-          manifest = Path("app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
-          match = re.search(r'android:theme="@style/([^\"]+)"', manifest)
-          if not match:
-              raise SystemExit("Manifest does not declare an app theme; refusing an unsafe theme patch.")
-          theme_name = match.group(1)
-          candidates = [Path("app/src/main/res/values/themes.xml"), Path("app/src/main/res/values/styles.xml")]
-          target = next((p for p in candidates if p.is_file() and re.search(r'<style\s+name="' + re.escape(theme_name) + r'"', p.read_text(encoding="utf-8"))), None)
-          if target is None:
-              raise SystemExit(f"Could not find manifest theme {theme_name} in themes.xml/styles.xml.")
-          source = target.read_text(encoding="utf-8")
-          pattern = r'(<style\s+name="' + re.escape(theme_name) + r'"[^>]*?parent=")([^"]+)(")'
-          source, count = re.subn(pattern, r'\1Theme.AppCompat.DayNight.NoActionBar\3', source, count=1)
-          if count == 0:
-              # If parent is omitted, add AppCompat parent to the matching style tag.
-              source, count = re.subn(r'(<style\s+name="' + re.escape(theme_name) + r'")', r'\1 parent="Theme.AppCompat.DayNight.NoActionBar"', source, count=1)
-          if count != 1:
-              raise SystemExit(f"Could not safely set AppCompat parent for {theme_name}.")
-          target.write_text(source, encoding="utf-8")
-          print(f"Applied AppCompat-compatible parent Theme.AppCompat.DayNight.NoActionBar to {theme_name} in {target}.")
-          PY
-          echo "Crash fix applied: the manifest-selected activity theme now descends from Theme.AppCompat."
 
+          manifest_path = Path("app/src/main/AndroidManifest.xml")
+          manifest = ET.parse(manifest_path).getroot()
+          android_ns = "{http://schemas.android.com/apk/res/android}"
+          theme_refs = set()
+          application = manifest.find("application")
+          if application is not None:
+              value = application.get(android_ns + "theme")
+              if value and value.startswith("@style/"):
+                  theme_refs.add(value.split("/", 1)[1])
+              for activity in list(application):
+                  value = activity.get(android_ns + "theme")
+                  if value and value.startswith("@style/"):
+                      theme_refs.add(value.split("/", 1)[1])
+          if not theme_refs:
+              raise SystemExit("No application/activity @style theme found in AndroidManifest.xml.")
+
+          resource_xml = []
+          res = Path("app/src/main/res")
+          for values_dir in res.glob("values*"):
+              if values_dir.is_dir():
+                  resource_xml.extend(values_dir.rglob("*.xml"))
+
+          changed = set()
+          for path in resource_xml:
+              source = path.read_text(encoding="utf-8")
+              for theme_name in sorted(theme_refs):
+                  # Match the named style opening tag and replace/add its parent.
+                  pattern = r'(<style\\s+name="' + re.escape(theme_name) + r'"\\b[^>]*)(/?>)'
+                  matches = list(re.finditer(pattern, source))
+                  if not matches:
+                      continue
+                  for match in reversed(matches):
+                      tag = match.group(1)
+                      if re.search(r'\\bparent\\s*=', tag):
+                          tag = re.sub(r'\\bparent\\s*=\\s*"[^"]+"',
+                                       'parent="Theme.AppCompat.DayNight.NoActionBar"', tag, count=1)
+                      else:
+                          tag += ' parent="Theme.AppCompat.DayNight.NoActionBar"'
+                      source = source[:match.start(1)] + tag + source[match.end(1):]
+                  changed.add((path, theme_name))
+              if any(path == p for p, _ in changed):
+                  path.write_text(source, encoding="utf-8")
+
+          missing = theme_refs - {name for _, name in changed}
+          if missing:
+              raise SystemExit("Could not resolve manifest theme resource(s): " + ", ".join(sorted(missing)))
+          for path, name in sorted(changed, key=lambda item: (str(item[0]), item[1])):
+              print(f"AppCompat parent applied: {name} -> {path}")
+          print("All manifest application/activity themes now inherit Theme.AppCompat.DayNight.NoActionBar.")
+          PY
+          echo "Crash fix applied to every manifest-selected app/activity theme and all values* resource variants."
       - name: Verify autheNT Android 15+ vault and Autofill integration
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
