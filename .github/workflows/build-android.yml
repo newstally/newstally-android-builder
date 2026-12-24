@@ -125,6 +125,36 @@ jobs:
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
           echo "Verified Kotlin-only native source: $SOURCE_REF ($SOURCE_SHA)"
 
+      - name: Fix AppCompat launch theme compatibility from crash report
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          manifest = Path("app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+          match = re.search(r'android:theme="@style/([^\"]+)"', manifest)
+          if not match:
+              raise SystemExit("Manifest does not declare an app theme; refusing an unsafe theme patch.")
+          theme_name = match.group(1)
+          candidates = [Path("app/src/main/res/values/themes.xml"), Path("app/src/main/res/values/styles.xml")]
+          target = next((p for p in candidates if p.is_file() and re.search(r'<style\\s+name="' + re.escape(theme_name) + r'"', p.read_text(encoding="utf-8"))), None)
+          if target is None:
+              raise SystemExit(f"Could not find manifest theme {theme_name} in themes.xml/styles.xml.")
+          source = target.read_text(encoding="utf-8")
+          pattern = r'(<style\\s+name="' + re.escape(theme_name) + r'"[^>]*?parent=")([^"]+)(")'
+          source, count = re.subn(pattern, r'\\1Theme.AppCompat.DayNight.NoActionBar\\3', source, count=1)
+          if count == 0:
+              # If parent is omitted, add AppCompat parent to the matching style tag.
+              source, count = re.subn(r'(<style\\s+name="' + re.escape(theme_name) + r'")', r'\\1 parent="Theme.AppCompat.DayNight.NoActionBar"', source, count=1)
+          if count != 1:
+              raise SystemExit(f"Could not safely set AppCompat parent for {theme_name}.")
+          target.write_text(source, encoding="utf-8")
+          print(f"Applied AppCompat-compatible parent Theme.AppCompat.DayNight.NoActionBar to {theme_name} in {target}.")
+          PY
+          grep -Fq 'Theme.AppCompat.DayNight.NoActionBar' app/src/main/res/values/themes.xml app/src/main/res/values/styles.xml
+          echo "Crash fix applied: the manifest-selected activity theme now descends from Theme.AppCompat."
+
       - name: Verify autheNT Android 15+ vault and Autofill integration
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
