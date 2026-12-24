@@ -297,6 +297,7 @@ jobs:
           SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
           MANIFEST="app/src/main/AndroidManifest.xml"
           GRADLE_FILE="app/build.gradle.kts"
+          SETTINGS_FILE="settings.gradle.kts"
           LOCALES="app/src/main/res/xml/locales_config.xml"
 
           test -s "$LOCALES"
