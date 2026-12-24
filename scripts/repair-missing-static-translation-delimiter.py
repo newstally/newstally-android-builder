@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Repair the missing closing delimiter in the bundled regional UI translations map.
+"""Repair a premature closing parenthesis in the bundled regional UI phrases map.
 
-This fix is applied only to the private source checkout on the public CI runner.
-It never copies private application source into the public builder repository.
+Applied only inside the temporary private source checkout on the public CI runner.
+No private application source is copied to this public repository.
 """
 from pathlib import Path
 import sys
@@ -14,21 +14,45 @@ if not path.is_file():
     raise SystemExit(f"Native static translations source not found: {path}")
 
 source = path.read_text(encoding="utf-8")
-marker = "    private val hinglish = mapOf("
+marker = '        "Appearance" to listOf('
 count = source.count(marker)
 if count != 1:
-    raise SystemExit(f"Expected one Hinglish map declaration, found {count}.")
+    raise SystemExit(f"Expected one Appearance phrase entry, found {count}.")
 
 marker_index = source.index(marker)
 prefix = source[:marker_index]
-previous_lines = [line.strip() for line in prefix.rstrip().splitlines()]
-if not previous_lines:
-    raise SystemExit("Regional translations map appears to be missing.")
+lines = prefix.splitlines(keepends=True)
+if len(lines) < 2:
+    raise SystemExit("Not enough context before the Appearance phrase entry.")
 
-if previous_lines[-1] in {")", "),"}:
-    print("Regional translations map already has its closing delimiter.")
+# The previous translations list ends with '        ),'. The following
+# standalone '    )' prematurely closes the outer phrases map; remove only
+# that one delimiter. The actual outer map closes after all phrase entries.
+last = lines[-1].strip()
+previous = lines[-2].strip()
+if last == "" and len(lines) >= 3:
+    last = lines[-2].strip()
+    previous = lines[-3].strip()
+
+if last == '    )' and previous == '),':
+    # Remove the final standalone closing paren and preserve all other text.
+    candidate = "".join(lines[:-1]) + source[marker_index:]
+    path.write_text(candidate, encoding="utf-8")
+    print("Removed premature closing delimiter before Appearance; phrase map remains open.")
+elif last == '),' and previous != '    )':
+    print("Premature delimiter already absent; no source change needed.")
 else:
-    source = source[:marker_index] + "    )\n\n" + source[marker_index:]
-    path.write_text(source, encoding="utf-8")
-    print("Inserted the missing closing delimiter before the Hinglish translations map.")
+    raise SystemExit(
+        f"Unexpected delimiter context before Appearance: previous={previous!r}, last={last!r}"
+    )
+
+# Ensure the map has its existing closing delimiter before DynamicTemplate.
+updated = path.read_text(encoding="utf-8")
+dynamic_marker = "    private data class DynamicTemplate("
+dynamic_index = updated.find(dynamic_marker)
+if dynamic_index < 0:
+    raise SystemExit("DynamicTemplate declaration not found.")
+before_dynamic = updated[:dynamic_index].rstrip().splitlines()
+if not before_dynamic or before_dynamic[-1].strip() != ")":
+    raise SystemExit("Outer phrases map is not closed immediately before DynamicTemplate.")
 
