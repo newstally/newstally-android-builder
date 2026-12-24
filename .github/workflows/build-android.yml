@@ -1,4 +1,5 @@
 # 2026-12-24: generate 70 static Android locales in GitHub Actions and build signed APK/AAB without runtime translation.
+# 2026-12-24: build UI translation chunks as single paced requests to avoid Google endpoint request bursts.
 # 2026-12-23: release the permission-safe inbox and one-minute all-news FCM delivery from the current NTM source.
 # 2026-12-23: show push headlines only and open the exact main/Live News article on tap.
 # 2026-12-22: rerun Kotlin compilation after the autheNT Autofill unlock EditText API fix; release only after tests pass.
