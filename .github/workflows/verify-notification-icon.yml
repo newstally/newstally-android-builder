@@ -1,0 +1,157 @@
+name: Verify NewsTally notification icon and sync private source
+
+on:
+  push:
+    branches:
+      - feature/android-notification-nt-icon-20261225
+    paths:
+      - patches/android-notification-nt-icon-20261225/**
+      - .github/workflows/verify-notification-icon.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nt-notification-icon-verify
+  cancel-in-progress: false
+
+jobs:
+  verify-and-sync:
+    name: Build and verify notification icon on public runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out public builder patch
+        uses: actions/checkout@v4
+
+      - name: Prepare Java 21 and Gradle 9.6
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Configure Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+
+      - name: Configure Android SDK 37.2
+        run: |
+          set -eo pipefail
+          SDK_ROOT="$ANDROID_HOME"
+          if [ -z "$SDK_ROOT" ]; then SDK_ROOT="$ANDROID_SDK_ROOT"; fi
+          if [ -z "$SDK_ROOT" ]; then SDK_ROOT="/usr/local/lib/android/sdk"; fi
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::Android SDK command-line tools are missing."
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" "platform-tools" "platforms;android-37.2" "build-tools;36.0.0"
+
+      - name: Fetch private base source through the public runner
+        env:
+          SOURCE_REPO_TOKEN: \${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          set -eo pipefail
+          if [ -z "$SOURCE_REPO_TOKEN" ]; then
+            echo "::error::SOURCE_REPO_TOKEN is missing from the public builder repository."
+            exit 1
+          fi
+          SOURCE_DIR="$RUNNER_TEMP/newstally-native-source"
+          mkdir -p "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" init
+          git -C "$SOURCE_DIR" remote add origin "https://github.com/newstally/newstallyv1.git"
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" fetch --depth 1 origin refs/heads/feature/global-static-ui-localization
+          git -C "$SOURCE_DIR" checkout -B feature/android-notification-nt-icon-pipeline-20261225 FETCH_HEAD
+          test -f "$SOURCE_DIR/native-android/settings.gradle.kts"
+          test -f "$SOURCE_DIR/native-android/app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
+          echo "Verified and checked out private base source through the public runner."
+
+      - name: Apply the staged public notification icon patch
+        working-directory: \${{ runner.temp }}/newstally-native-source
+        run: |
+          set -eo pipefail
+          PATCH="$GITHUB_WORKSPACE/patches/android-notification-nt-icon-20261225/native-android/app/src/main/res/drawable/ic_notification.xml"
+          TARGET="native-android/app/src/main/res/drawable/ic_notification.xml"
+          test -s "$PATCH"
+          mkdir -p "$(dirname "$TARGET")"
+          cp "$PATCH" "$TARGET"
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          path = Path("native-android/app/src/main/res/drawable/ic_notification.xml")
+          root = ET.parse(path).getroot()
+          assert root.tag == "vector", "Notification icon must be an Android vector drawable."
+          assert root.attrib.get("{http://schemas.android.com/apk/res/android}width") == "24dp"
+          assert root.attrib.get("{http://schemas.android.com/apk/res/android}height") == "24dp"
+          paths = root.findall("path")
+          assert len(paths) == 1, "Expected one clean monochrome NT glyph."
+          data = paths[0].attrib.get("{http://schemas.android.com/apk/res/android}pathData", "")
+          assert data.startswith("M2.5,4.5") and "M14.4,4.5" in data, "The NewsTally NT glyph path is missing."
+          assert paths[0].attrib.get("{http://schemas.android.com/apk/res/android}fillColor") == "#FFFFFFFF"
+          print("Android notification vector XML and NT glyph passed validation.")
+          PY
+          grep -Fq '.setSmallIcon(R.drawable.ic_notification)' native-android/app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt
+          git diff --check
+          echo "Verified that Firebase notifications use the staged NewsTally icon resource."
+
+      - name: Run native Kotlin unit tests and assemble release variant
+        working-directory: \${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -eo pipefail
+          gradle --no-daemon --max-workers=2 --stacktrace --console=plain :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Verify generated APK and packaged notification drawable
+        working-directory: \${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -eo pipefail
+          APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -s "$APK" ]; then
+            APK="app/build/outputs/apk/release/app-release.apk"
+          fi
+          test -s "$APK"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          "$AAPT" dump badging "$APK" | grep -q "package: name='in.newstally.app'"
+          "$AAPT" dump resources "$APK" | grep -Fq 'drawable/ic_notification'
+          echo "Unsigned QA APK built and checked: $(stat -c%s "$APK") bytes."
+          echo "This workflow does not sign, release, deploy or publish the APK."
+
+      - name: Save verified source change to a private feature branch
+        env:
+          SOURCE_REPO_TOKEN: \${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          set -eo pipefail
+          SOURCE_DIR="$RUNNER_TEMP/newstally-native-source"
+          cd "$SOURCE_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add native-android/app/src/main/res/drawable/ic_notification.xml
+          if git diff --cached --quiet; then
+            echo "Notification icon already matches the staged public patch."
+          else
+            git commit -m "feat(android): use NewsTally NT notification icon"
+          fi
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:refs/heads/feature/android-notification-nt-icon-pipeline-20261225
+          echo "Verified source change saved to the private feature branch by the public pipeline."
+
+      - name: Upload QA-only APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: newstally-notification-icon-qa-apk
+          path: \${{ runner.temp }}/newstally-native-source/native-android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Remove private source checkout from public runner
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/newstally-native-source"
