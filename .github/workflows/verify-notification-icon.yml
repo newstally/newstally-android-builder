@@ -55,7 +55,7 @@ jobs:
 
       - name: Fetch private base source through the public runner
         env:
-          SOURCE_REPO_TOKEN: \${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
         run: |
           set -eo pipefail
           if [ -z "$SOURCE_REPO_TOKEN" ]; then
@@ -75,7 +75,7 @@ jobs:
           echo "Verified and checked out private base source through the public runner."
 
       - name: Apply the staged public notification icon patch
-        working-directory: \${{ runner.temp }}/newstally-native-source
+        working-directory: ${{ runner.temp }}/newstally-native-source
         run: |
           set -eo pipefail
           PATCH="$GITHUB_WORKSPACE/patches/android-notification-nt-icon-20261225/native-android/app/src/main/res/drawable/ic_notification.xml"
@@ -104,13 +104,13 @@ jobs:
           echo "Verified that Firebase notifications use the staged NewsTally icon resource."
 
       - name: Run native Kotlin unit tests and assemble release variant
-        working-directory: \${{ runner.temp }}/newstally-native-source/native-android
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
           set -eo pipefail
           gradle --no-daemon --max-workers=2 --stacktrace --console=plain :app:testDebugUnitTest :app:assembleRelease
 
       - name: Verify generated APK and packaged notification drawable
-        working-directory: \${{ runner.temp }}/newstally-native-source/native-android
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
           set -eo pipefail
           APK="app/build/outputs/apk/release/app-release-unsigned.apk"
@@ -126,7 +126,7 @@ jobs:
 
       - name: Save verified source change to a private feature branch
         env:
-          SOURCE_REPO_TOKEN: \${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
         run: |
           set -eo pipefail
           SOURCE_DIR="$RUNNER_TEMP/newstally-native-source"
@@ -147,7 +147,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: newstally-notification-icon-qa-apk
-          path: \${{ runner.temp }}/newstally-native-source/native-android/app/build/outputs/apk/release/*.apk
+          path: ${{ runner.temp }}/newstally-native-source/native-android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 1
 
