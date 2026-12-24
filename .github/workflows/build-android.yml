@@ -133,58 +133,68 @@ jobs:
           import re
           from pathlib import Path
 
-          # MainActivity is an AppCompatActivity. Its post-splash app theme MUST
-          # inherit AppCompat in every resource qualifier, including values-night.
-          # Keep Theme.NewsTally.Splash on Theme.SplashScreen: installSplashScreen()
-          # applies its postSplashScreenTheme before AppCompatActivity.onCreate().
           res = Path("app/src/main/res")
-          theme_name = "Theme.NewsTally"
-          pattern = re.compile(r'(<style\s+name="' + re.escape(theme_name) + r'"\b[^>]*)(/?>)')
-          found = []
-          for values_dir in res.glob("values*"):
-              if not values_dir.is_dir():
-                  continue
-              for path in values_dir.rglob("*.xml"):
-                  source = path.read_text(encoding="utf-8")
-                  matches = list(pattern.finditer(source))
-                  if not matches:
-                      continue
-                  for match in reversed(matches):
-                      tag = match.group(1)
-                      if re.search(r'\bparent\s*=', tag):
-                          tag = re.sub(r'\bparent\s*=\s*"[^"]+"',
-                                       'parent="Theme.AppCompat.DayNight.NoActionBar"', tag, count=1)
-                      else:
-                          tag += ' parent="Theme.AppCompat.DayNight.NoActionBar"'
-                      source = source[:match.start(1)] + tag + source[match.end(1):]
-                  path.write_text(source, encoding="utf-8")
-                  found.append(path)
+          if not res.is_dir():
+              raise SystemExit(f"Android resources directory is missing: {res}")
 
-          if not found:
-              raise SystemExit("Theme.NewsTally style was not found in any values* resource directory.")
+          # Match the style name as an XML attribute. Do not put a word-boundary
+          # after the closing quote: that quote and the following whitespace are
+          # both non-word characters, which made the previous validator miss it.
+          def style_pattern(name):
+              return re.compile(
+                  r'<style\\b(?=[^>]*\\bname=["\\']' + re.escape(name) +
+              r'["\\'])[^>]*>',
+              re.DOTALL
+              )
 
-          for path in found:
-              text = path.read_text(encoding="utf-8")
-              for match in pattern.finditer(text):
-                  opening = match.group(1)
-                  if 'parent="Theme.AppCompat.DayNight.NoActionBar"' not in opening:
-                      raise SystemExit(f"{path}: Theme.NewsTally does not inherit AppCompat.")
-              print(f"Verified AppCompat Theme.NewsTally: {path}")
+          app_pattern = style_pattern("Theme.NewsTally")
+          splash_pattern = style_pattern("Theme.NewsTally.Splash")
+          app_styles = []
+          splash_styles = []
 
-          splash_files = [p for d in res.glob("values*") if d.is_dir() for p in d.rglob("*.xml")]
-          splash_matches = []
-          for path in splash_files:
+          for path in res.rglob("*.xml"):
               source = path.read_text(encoding="utf-8")
-              if re.search(r'<style\s+name="Theme.NewsTally.Splash"\b', source):
-                  if '@style/Theme.NewsTally' not in source:
-                      raise SystemExit(f"{path}: splash theme is missing postSplashScreenTheme -> Theme.NewsTally.")
-                  if not re.search(r'<style\s+name="Theme.NewsTally.Splash"\b[^>]*parent="Theme.SplashScreen"', source):
-                      raise SystemExit(f"{path}: splash theme must retain Theme.SplashScreen parent.")
-                  splash_matches.append(path)
-          if not splash_matches:
-              raise SystemExit("Theme.NewsTally.Splash resource was not found.")
-          print("Verified splash theme retains Theme.SplashScreen and hands off to AppCompat Theme.NewsTally.")
+              updated = source
+
+              def fix_app(match):
+                  tag = match.group(0)
+                  parent = re.search(r'\\bparent\\s*=\\s*["\\'][^"\\']+["\\']', tag)
+                  desired = 'parent="Theme.AppCompat.DayNight.NoActionBar"'
+                  if parent:
+                      return tag[:parent.start()] + desired + tag[parent.end():]
+                  return tag[:-1].rstrip() + " " + desired + ">"
+
+              updated = app_pattern.sub(fix_app, updated)
+              if updated != source:
+                  path.write_text(updated, encoding="utf-8")
+                  source = updated
+
+              app_styles.extend((path, m.group(0)) for m in app_pattern.finditer(source))
+              splash_styles.extend((path, m.group(0)) for m in splash_pattern.finditer(source))
+
+          if not app_styles:
+              raise SystemExit("Theme.NewsTally style was not found under app/src/main/res.")
+          for path, tag in app_styles:
+              if 'parent="Theme.AppCompat.DayNight.NoActionBar"' not in tag:
+                  raise SystemExit(f"{path}: Theme.NewsTally must inherit AppCompat.")
+              print(f"Verified AppCompat theme: {path}")
+
+          if not splash_styles:
+              raise SystemExit("Theme.NewsTally.Splash style was not found under app/src/main/res.")
+          for path, tag in splash_styles:
+              if 'parent="Theme.SplashScreen"' not in tag:
+                  raise SystemExit(f"{path}: splash style must retain Theme.SplashScreen parent.")
+              source = path.read_text(encoding="utf-8")
+              splash_start = source.find(tag)
+              splash_end = source.find("</style>", splash_start)
+              splash_body = source[splash_start:splash_end if splash_end >= 0 else len(source)]
+              if not re.search(r'<item\\s+name=["\\']postSplashScreenTheme["\\']>\\s*@style/Theme.NewsTally\\s*</item>', splash_body):
+                  raise SystemExit(f"{path}: splash theme must hand off to @style/Theme.NewsTally.")
+              print(f"Verified splash hand-off: {path}")
+
+          print("AppCompat launch theme and splash hand-off checks passed.")
           PY
+
       - name: Verify autheNT Android 15+ vault and Autofill integration
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
