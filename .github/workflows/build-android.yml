@@ -326,6 +326,8 @@ jobs:
           grep -Fq 'translate = false' "$APP_UI"
           grep -Fq 'translate = false' "$FOR_YOU"
           grep -Fq 'translate = false' "$DISCOVERY"
+          grep -Fq 'exposesIndianLanguagesThatHaveOnDeviceMlKitModels' app/src/test/java/in/newstally/app/language/NewsTallyLanguagesTest.kt
+          grep -Fq 'automaticLanguageFallsBackSafely' app/src/test/java/in/newstally/app/language/NewsTallyLanguagesTest.kt
           grep -Fq 'var user by remember' "$APP_UI"
           grep -Fq 'var appCheckStatus by remember' "$APP_UI"
           grep -Fq 'var availableUpdate by remember' "$APP_UI"
