@@ -1,5 +1,6 @@
 # 2026-12-24: rebuild after restoring Profile screen state for the native ML Kit localization release.
 # 2026-12-24: rebuild from latest ML Kit language catalogue tests.
+# 2026-12-24: rebuild with Google Maven Central mirror after upstream 429 responses.
 
 # 2026-12-23: release the permission-safe inbox and one-minute all-news FCM delivery from the current NTM source.
 # 2026-12-23: show push headlines only and open the exact main/Live News article on tap.
