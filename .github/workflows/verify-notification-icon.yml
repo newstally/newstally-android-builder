@@ -6,6 +6,7 @@ on:
       - feature/android-notification-nt-icon-20261225
     paths:
       - patches/android-notification-nt-icon-20261225/**
+      - scripts/repair-missing-static-translation-delimiter.py
       - .github/workflows/verify-notification-icon.yml
 
 permissions:
@@ -83,6 +84,7 @@ jobs:
           test -s "$PATCH"
           mkdir -p "$(dirname "$TARGET")"
           cp "$PATCH" "$TARGET"
+          python3 "$GITHUB_WORKSPACE/scripts/repair-missing-static-translation-delimiter.py" native-android/app/src/main/java/in/newstally/app/ui/NativeStaticTranslations.kt
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           from pathlib import Path
