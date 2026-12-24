@@ -50,7 +50,8 @@ for i, line in enumerate(phrase_lines):
         continue
     filtered_phrase_lines.append(line)
 
-if not filtered_phrase_lines or filtered_phrase_lines[-1] != "    )":
+last_nonempty_phrase_line = next((line for line in reversed(filtered_phrase_lines) if line.strip()), "")
+if last_nonempty_phrase_line != "    )":
     raise SystemExit("The phrases map must retain its final closing delimiter.")
 if any(scalar_pattern.match(line) for line in filtered_phrase_lines):
     raise SystemExit("A scalar mapping remains in the multilingual phrases map.")
