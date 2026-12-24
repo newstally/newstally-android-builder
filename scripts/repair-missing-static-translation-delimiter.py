@@ -26,19 +26,18 @@ if not phrases_start < dynamic_start < hinglish_start:
 
 scalar_pattern = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s+to\s+"((?:[^"\\]|\\.)*)",?$')
 phrase_lines = lines[phrases_start:dynamic_start]
-scalar_entries = [line for line in phrase_lines if scalar_pattern.match(line)]
+scalar_entries_raw = [line for line in phrase_lines if scalar_pattern.match(line)]
+
+# Retain the last occurrence of duplicate Hinglish keys, matching mapOf's
+# existing last-value-wins behaviour while avoiding duplicate entries.
+scalar_by_key = {}
+for line in scalar_entries_raw:
+    key = scalar_pattern.match(line).group(1)
+    scalar_by_key[key] = line
+scalar_entries = list(scalar_by_key.values())
 
 # The phrases map is intended to contain List<String> values for the 22 locales.
-# A batch of Hinglish String values was accidentally mixed into it.
-if not scalar_entries:
-    print("No misplaced scalar translations remain in the phrases map.")
-else:
-    scalar_keys = [scalar_pattern.match(line).group(1) for line in scalar_entries]
-    if len(scalar_keys) != len(set(scalar_keys)):
-        raise SystemExit("Misplaced Hinglish block contains duplicate source keys.")
-
-# Remove only premature four-space map closers inside phrases; keep its final
-# closing parenthesis immediately before DynamicTemplate.
+# Scalar String values were accidentally mixed into this map.
 outer_closes = [i for i, line in enumerate(phrase_lines) if line == "    )"]
 if not outer_closes:
     raise SystemExit("The phrases map closing delimiter was not found.")
@@ -54,7 +53,7 @@ for i, line in enumerate(phrase_lines):
 if not filtered_phrase_lines or filtered_phrase_lines[-1] != "    )":
     raise SystemExit("The phrases map must retain its final closing delimiter.")
 if any(scalar_pattern.match(line) for line in filtered_phrase_lines):
-    raise SystemExit("Scalar Hinglish values still remain inside the phrases map.")
+    raise SystemExit("A scalar mapping remains in the multilingual phrases map.")
 
 lines = lines[:phrases_start] + filtered_phrase_lines + lines[dynamic_start:]
 hinglish_start = next(i for i, line in enumerate(lines) if "private val hinglish = mapOf(" in line)
@@ -80,8 +79,7 @@ for line in scalar_entries:
 lines = lines[:hinglish_start + 1] + new_entries + lines[hinglish_start + 1:]
 text = "\n".join(lines) + "\n"
 
-# Structural postconditions: the locale map closes before DynamicTemplate, all
-# multilingual values remain list-based, and the Hinglish map has unique keys.
+# Structural postconditions.
 phrases_start = text.index("    private val phrases:")
 dynamic_start = text.index("    private data class DynamicTemplate(")
 phrases_text = text[phrases_start:dynamic_start]
@@ -100,9 +98,10 @@ keys = [
 ]
 if len(keys) != len(set(keys)):
     raise SystemExit("Hinglish map contains duplicate keys after repair.")
-if not new_entries and scalar_entries:
-    print("Misplaced Hinglish entries were already present in the Hinglish map.")
-else:
-    print(f"Moved {len(new_entries)} scalar Hinglish entries into the Hinglish map.")
+
 path.write_text(text, encoding="utf-8")
+print(
+    f"Moved {len(new_entries)} Hinglish entries from the multilingual map "
+    f"({len(scalar_entries_raw)} source rows, {len(scalar_entries)} unique keys)."
+)
 print("Translation map structure passed validation.")
