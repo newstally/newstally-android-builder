@@ -9,7 +9,6 @@
 # 2026-12-21: compact floating dock, unify edge-to-edge surfaces and publish NewsTally 3.00.01 UI polish.
 # 2026-12-21: align preflight theme assertions with the new NewsTally charcoal/alabaster palette.
 # 2026-12-21: release native Kotlin NewsTally 3.00.00 from the Compose editorial UI branch; preserve zero-padded semantic version labels.
-# 2026-12-21: require notification permission before language-pack work and detect muted notification channels.
 # 2026-12-21: verify explicit DATA_SYNC ForegroundInfo type and observable FCM device-token registration failures.
 # 2026-12-21: remove invalid CoroutineWorker onStopped override; use doWork cancellation handling.
 # 2026-12-21: import Material3 Text for Trending and Top 50 home cards.
@@ -24,7 +23,6 @@
 # 2026-12-20: do not let Play Integrity provider setup failure suppress FirebaseApp/FirebaseAuth initialization.
 # 2026-12-20: package the website-style For You engine and Android 17 API 37 while preserving the exact original launcher artwork.
 # 2026-12-20: use the existing black/blue NewsTally square wordmark as the launcher icon and the fully visible splash mark; no replacement NT/circle art.
-# 2026-12-20: perform fresh rural geocoding after first render so language detection never holds the splash screen open.
 # 2026-12-20: publish Android 17 API 37 in the site update metadata.
 # 2026-12-20: capture detailed Gradle diagnostics for native Android compile/test failures.
 # 2026-12-20: fix For You AI-search imports, trending topic typing and bounded set history before release.
@@ -342,7 +340,7 @@ jobs:
           grep -Fq 'AppCompatDelegate.setApplicationLocales' "$APP_UI"
           grep -Fq 'NativeLanguagePickerDialog' "$APP_UI"
           grep -Fq 'LocaleListCompat.forLanguageTags' "$APP_UI"
-          grep -Fq 'AppCompatDelegate.setApplicationLocales' "$APP_UI"
+          grep -Fq 'LocaleListCompat.getEmptyLocaleList' "$APP_UI"
           grep -Fq 'LocalizedUiStrings.resolve(context, text)' "$TEXT"
           grep -Fq 'LocalizedUiStrings.resolve(context, source)' "$WIDGETS"
           grep -Fq 'fun isRightToLeft(code: String)' "$LANGUAGE"
