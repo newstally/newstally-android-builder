@@ -60,7 +60,7 @@ concurrency:
 
 jobs:
   build-native-android:
-    if: "${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'ci(android): run localized global release' }}"
+    if: "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'ci(android):') }}"
     name: Build, test, sign and publish native Kotlin APK
     runs-on: ubuntu-latest
     timeout-minutes: 180
