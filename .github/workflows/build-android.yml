@@ -70,6 +70,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
+      - name: Check out public builder control files
+        uses: actions/checkout@v4
+
       - name: Prepare Java 21
         uses: actions/setup-java@v4
         with:
@@ -682,6 +685,33 @@ jobs:
           if (!Array.isArray(trending.searches)) throw new Error("Trending search analytics payload is missing searches[]");
           console.log(`Search API: ${page.items.length} first-page results; hasMore=${page.hasMore}; trending queries=${trending.searches.length}`);
           NODE
+      - name: Smoke-test the live NTquick Shorts feed API
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const url = "https://newstally-api.newstallyofficial.workers.dev/feed?limit=20&diversify=1";
+          const response = await fetch(url, {
+            headers: {
+              "Origin": "https://newstally.in",
+              "Accept": "application/json",
+              "User-Agent": "NewsTally-Android-Release-Smoke/1.0"
+            },
+            signal: AbortSignal.timeout(20000)
+          });
+          if (!response.ok) throw new Error(`NTquick feed API returned HTTP ${response.status}`);
+          const payload = await response.json();
+          if (!Array.isArray(payload.items)) throw new Error("NTquick feed response is missing items[].");
+          const validItems = payload.items.filter(item =>
+            item && typeof item.id === "string" && item.id.trim() &&
+            typeof item.title === "string" && item.title.trim()
+          );
+          if (validItems.length === 0) throw new Error("NTquick feed returned no valid stories; refusing to release an empty Shorts feed.");
+          if (payload.hasMore === true && (typeof payload.nextCursor !== "string" || !payload.nextCursor)) {
+            throw new Error("NTquick feed says hasMore=true but does not provide nextCursor.");
+          }
+          console.log(`NTquick feed API OK: ${validItems.length} stories; hasMore=${Boolean(payload.hasMore)}; cursor=${Boolean(payload.nextCursor)}`);
+          NODE
+
       - name: Read current public release metadata from private main
         env:
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
