@@ -125,44 +125,28 @@ jobs:
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
           echo "Verified Kotlin-only native source: $SOURCE_REF ($SOURCE_SHA)"
 
-      - name: Fix AppCompat launch theme compatibility from crash report
+      - name: Fix and verify AppCompat launch theme compatibility from crash report
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import re
-          import xml.etree.ElementTree as ET
           from pathlib import Path
 
-          manifest_path = Path("app/src/main/AndroidManifest.xml")
-          manifest = ET.parse(manifest_path).getroot()
-          android_ns = "{http://schemas.android.com/apk/res/android}"
-          theme_refs = set()
-          application = manifest.find("application")
-          if application is not None:
-              value = application.get(android_ns + "theme")
-              if value and value.startswith("@style/"):
-                  theme_refs.add(value.split("/", 1)[1])
-              for activity in list(application):
-                  value = activity.get(android_ns + "theme")
-                  if value and value.startswith("@style/"):
-                      theme_refs.add(value.split("/", 1)[1])
-          if not theme_refs:
-              raise SystemExit("No application/activity @style theme found in AndroidManifest.xml.")
-
-          resource_xml = []
+          # MainActivity is an AppCompatActivity. Its post-splash app theme MUST
+          # inherit AppCompat in every resource qualifier, including values-night.
+          # Keep Theme.NewsTally.Splash on Theme.SplashScreen: installSplashScreen()
+          # applies its postSplashScreenTheme before AppCompatActivity.onCreate().
           res = Path("app/src/main/res")
+          theme_name = "Theme.NewsTally"
+          pattern = re.compile(r'(<style\\s+name="' + re.escape(theme_name) + r'"\\b[^>]*)(/?>)')
+          found = []
           for values_dir in res.glob("values*"):
-              if values_dir.is_dir():
-                  resource_xml.extend(values_dir.rglob("*.xml"))
-
-          changed = set()
-          for path in resource_xml:
-              source = path.read_text(encoding="utf-8")
-              for theme_name in sorted(theme_refs):
-                  # Match the named style opening tag and replace/add its parent.
-                  pattern = r'(<style\\s+name="' + re.escape(theme_name) + r'"\\b[^>]*)(/?>)'
-                  matches = list(re.finditer(pattern, source))
+              if not values_dir.is_dir():
+                  continue
+              for path in values_dir.rglob("*.xml"):
+                  source = path.read_text(encoding="utf-8")
+                  matches = list(pattern.finditer(source))
                   if not matches:
                       continue
                   for match in reversed(matches):
@@ -173,18 +157,34 @@ jobs:
                       else:
                           tag += ' parent="Theme.AppCompat.DayNight.NoActionBar"'
                       source = source[:match.start(1)] + tag + source[match.end(1):]
-                  changed.add((path, theme_name))
-              if any(path == p for p, _ in changed):
                   path.write_text(source, encoding="utf-8")
+                  found.append(path)
 
-          missing = theme_refs - {name for _, name in changed}
-          if missing:
-              raise SystemExit("Could not resolve manifest theme resource(s): " + ", ".join(sorted(missing)))
-          for path, name in sorted(changed, key=lambda item: (str(item[0]), item[1])):
-              print(f"AppCompat parent applied: {name} -> {path}")
-          print("All manifest application/activity themes now inherit Theme.AppCompat.DayNight.NoActionBar.")
+          if not found:
+              raise SystemExit("Theme.NewsTally style was not found in any values* resource directory.")
+
+          for path in found:
+              text = path.read_text(encoding="utf-8")
+              for match in pattern.finditer(text):
+                  opening = match.group(1)
+                  if 'parent="Theme.AppCompat.DayNight.NoActionBar"' not in opening:
+                      raise SystemExit(f"{path}: Theme.NewsTally does not inherit AppCompat.")
+              print(f"Verified AppCompat Theme.NewsTally: {path}")
+
+          splash_files = [p for d in res.glob("values*") if d.is_dir() for p in d.rglob("*.xml")]
+          splash_matches = []
+          for path in splash_files:
+              source = path.read_text(encoding="utf-8")
+              if re.search(r'<style\\s+name="Theme.NewsTally.Splash"\\b', source):
+                  if '@style/Theme.NewsTally' not in source:
+                      raise SystemExit(f"{path}: splash theme is missing postSplashScreenTheme -> Theme.NewsTally.")
+                  if not re.search(r'<style\\s+name="Theme.NewsTally.Splash"\\b[^>]*parent="Theme.SplashScreen"', source):
+                      raise SystemExit(f"{path}: splash theme must retain Theme.SplashScreen parent.")
+                  splash_matches.append(path)
+          if not splash_matches:
+              raise SystemExit("Theme.NewsTally.Splash resource was not found.")
+          print("Verified splash theme retains Theme.SplashScreen and hands off to AppCompat Theme.NewsTally.")
           PY
-          echo "Crash fix applied to every manifest-selected app/activity theme and all values* resource variants."
       - name: Verify autheNT Android 15+ vault and Autofill integration
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
