@@ -68,8 +68,16 @@ jobs:
           git -C "$SOURCE_DIR" init
           git -C "$SOURCE_DIR" remote add origin "https://github.com/newstally/newstallyv1.git"
           AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
-          git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" fetch --depth 1 origin refs/heads/feature/global-static-ui-localization
-          git -C "$SOURCE_DIR" checkout -B feature/android-notification-nt-icon-pipeline-20261225 FETCH_HEAD
+          TARGET_REF="refs/heads/feature/android-notification-nt-icon-pipeline-20261225"
+          BASE_REF="refs/heads/feature/global-static-ui-localization"
+          if git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" fetch --depth 1 origin "$TARGET_REF"; then
+            git -C "$SOURCE_DIR" checkout -B feature/android-notification-nt-icon-pipeline-20261225 FETCH_HEAD
+            echo "Continuing from the existing private feature branch."
+          else
+            git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" fetch --depth 1 origin "$BASE_REF"
+            git -C "$SOURCE_DIR" checkout -B feature/android-notification-nt-icon-pipeline-20261225 FETCH_HEAD
+            echo "Created private feature branch from the current native source base."
+          fi
           test -f "$SOURCE_DIR/native-android/settings.gradle.kts"
           test -f "$SOURCE_DIR/native-android/app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt"
           echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
@@ -135,7 +143,7 @@ jobs:
           cd "$SOURCE_DIR"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add native-android/app/src/main/res/drawable/ic_notification.xml
+          git add native-android/app/src/main/res/drawable/ic_notification.xml native-android/app/src/main/java/in/newstally/app/ui/NativeStaticTranslations.kt
           if git diff --cached --quiet; then
             echo "Notification icon already matches the staged public patch."
           else
