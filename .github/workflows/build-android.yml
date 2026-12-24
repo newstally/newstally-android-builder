@@ -341,7 +341,8 @@ jobs:
 
           grep -Fq 'AppCompatDelegate.setApplicationLocales' "$APP_UI"
           grep -Fq 'NativeLanguagePickerDialog' "$APP_UI"
-          grep -Fq 'AppCompatDelegate.setApplicationLocales' "$LOCALE_PICKER"
+          grep -Fq 'LocaleListCompat.forLanguageTags' "$APP_UI"
+          grep -Fq 'AppCompatDelegate.setApplicationLocales' "$APP_UI"
           grep -Fq 'LocalizedUiStrings.resolve(context, text)' "$TEXT"
           grep -Fq 'LocalizedUiStrings.resolve(context, source)' "$WIDGETS"
           grep -Fq 'fun isRightToLeft(code: String)' "$LANGUAGE"
