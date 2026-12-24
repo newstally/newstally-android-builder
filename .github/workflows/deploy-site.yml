@@ -167,4 +167,52 @@ jobs:
             echo "Actual: $ACTUAL_DOWNLOAD_URL"
             exit 1
           fi
-          echo "The live NewsTally APK redirect matches metadata: $EXPECTED_DOWNLOAD_URL" 
+          echo "The live NewsTally APK redirect matches metadata: $EXPECTED_DOWNLOAD_URL"
+
+      - name: Save verified static website bundle to private repository
+        working-directory: ${{ runner.temp }}/newstally-site-source
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          STATIC_DIR="$RUNNER_TEMP/newstally-static-snapshot"
+          mkdir -p "$STATIC_DIR"
+          git -C "$STATIC_DIR" init
+          git -C "$STATIC_DIR" remote add origin "https://github.com/newstally/newstallyv1.git"
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+
+          if git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$STATIC_DIR" ls-remote --exit-code --heads origin production-static >/dev/null 2>&1; then
+            git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$STATIC_DIR" fetch --depth 1 origin refs/heads/production-static
+            git -C "$STATIC_DIR" checkout -B production-static FETCH_HEAD
+          else
+            git -C "$STATIC_DIR" checkout --orphan production-static
+          fi
+
+          find "$STATIC_DIR" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a "$SOURCE_DIR/dist/." "$STATIC_DIR/"
+          node - "$STATIC_DIR/.newstally-build-manifest.json" <<'NODE'
+          const fs = require('fs')
+          fs.writeFileSync(process.argv[2], JSON.stringify({
+            project: 'NewsTally',
+            artifact: 'website-static-dist',
+            sourceCommit: process.env.SOURCE_SHA,
+            builtAt: new Date().toISOString(),
+            buildRunner: 'newstally-android-builder'
+          }, null, 2) + '\n')
+          NODE
+
+          git -C "$STATIC_DIR" config user.name "github-actions[bot]"
+          git -C "$STATIC_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$STATIC_DIR" add -A
+          git -C "$STATIC_DIR" commit -m "chore(site): save verified static bundle ${SOURCE_SHA}"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$STATIC_DIR" push origin HEAD:refs/heads/production-static
+          echo "Saved the verified static bundle to the private production-static branch."
+
+      - name: Remove temporary public-runner source and build files
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/newstally-site-source" "$RUNNER_TEMP/newstally-static-snapshot" \
+            "$RUNNER_TEMP/live-latest.json" "$RUNNER_TEMP/newstally-apk-head.txt" \
+            "$RUNNER_TEMP/site-download-head.txt"
+          echo "Temporary website source and dist output removed from the public runner workspace." 
