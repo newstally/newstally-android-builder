@@ -1,4 +1,4 @@
-# 2026-12-24: rebuild after restoring Profile screen state for the native ML Kit localization release.
+# 2026-12-24: retry signed release using Google-hosted Maven Central mirrors after upstream 429 throttling.
 # 2026-12-24: rebuild from latest ML Kit language catalogue tests.
 # 2026-12-24: rebuild with Google Maven Central mirror after upstream 429 responses.
 
@@ -189,6 +189,7 @@ jobs:
         run: |
           set -euo pipefail
           GRADLE_FILE="app/build.gradle.kts"
+          SETTINGS_FILE="settings.gradle.kts"
           FIREBASE_APP="app/src/main/java/in/newstally/app/NewsTallyApplication.kt"
           grep -Fq 'FIREBASE_ANDROID_APP_ID' "$GRADLE_FILE"
           grep -Fq 'PlayIntegrityAppCheckProviderFactory.getInstance()' "$FIREBASE_APP"
@@ -299,6 +300,9 @@ jobs:
           LOCALES="app/src/main/res/xml/locales_config.xml"
 
           test -s "$LOCALES"
+          grep -Fq 'maven-central-asia.storage-download.googleapis.com/maven2/' "$SETTINGS_FILE"
+          grep -Fq 'maven-central.storage-download.googleapis.com/maven2/' "$SETTINGS_FILE"
+          grep -Fq 'repo1.maven.org/maven2/' "$SETTINGS_FILE"
           test ! -e scripts/translate_strings.py
           test ! -e requirements-localization.txt
           test ! -e app/src/main/java/in/newstally/app/language/LocalizedUiStrings.kt
