@@ -924,3 +924,5 @@ jobs:
           git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$PUBLISH_DIR" push origin HEAD:refs/heads/main
           echo "Updated private main release metadata. The large APK remains hosted on GitHub Releases."
 # 2026-12-21: build the charcoal dark theme, site-matched category accents, Profile hub and offline-first For You changes.
+
+# ci(android): rerun the signed release after correcting the AppCompat theme patch.
