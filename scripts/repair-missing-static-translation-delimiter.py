@@ -58,6 +58,85 @@ for i, line in enumerate(phrase_lines):
         continue
     filtered_phrase_lines.append(line)
 
+
+# Restore the two locale translations required by the existing 22-language
+# coverage tests. Their original scalar Hinglish rows are retained separately
+# in the Hinglish map; these arrays are for the 22 Indian-language locale order.
+required_locale_phrases = {
+    "See all  →": [
+        "সকলো চাওক →",
+        "সব দেখুন →",
+        "गासैखौ नाय →",
+        "सबें गी दिक्खो →",
+        "બધું જુઓ →",
+        "सभी देखें →",
+        "ಎಲ್ಲವನ್ನೂ ನೋಡಿ →",
+        "سٲری وُچھِو →",
+        "सगळें पळयात →",
+        "सभ देखू →",
+        "എല്ലാം കാണുക →",
+        "ꯄꯨꯝꯅꯃꯛ ꯌꯦꯡꯉꯨ →",
+        "सर्व पाहा →",
+        "सबै हेर्नुहोस् →",
+        "ସବୁ ଦେଖନ୍ତୁ →",
+        "ਸਭ ਦੇਖੋ →",
+        "सर्वाणि पश्यन्तु →",
+        "ᱡᱚᱛᱚ ᱧᱮᱞ ᱢᱮ →",
+        "سڀ ڏسو →",
+        "அனைத்தையும் பார்க்கவும் →",
+        "అన్నీ చూడండి →",
+        "سب دیکھیں →",
+    ],
+    "↻  Refresh widgets now": [
+        "↻  ৱিজেটসমূহ এতিয়াই সতেজ কৰক",
+        "↻  উইজেটগুলো এখনই রিফ্রেশ করুন",
+        "↻  विजेटफोरखौ दानो रिफ्रेस खालाम",
+        "↻  विजेटें गी हूनें रिफ्रेश करो",
+        "↻  વિજેટ્સ હમણાં તાજાં કરો",
+        "↻  विजेट अभी रीफ़्रेश करें",
+        "↻  ವಿಜೆಟ್‌ಗಳನ್ನು ಈಗಲೇ ನವೀಕರಿಸಿ",
+        "↻  وِجٹس چھِ اَسہِ کٔرِو تازہ",
+        "↻  विजेट आतांच ताजे करात",
+        "↻  विजेटसभ एखनहि ताजा करू",
+        "↻  വിജറ്റുകൾ ഇപ്പോൾ പുതുക്കുക",
+        "↻  ꯋꯤꯖꯦꯠ ꯑꯗꯨ ꯃꯃꯥꯡꯗ ꯑꯃꯨꯛ ꯌꯦꯡꯕ",
+        "↻  विजेट्स आत्ताच ताजे करा",
+        "↻  विजेटहरू अहिले नै ताजा गर्नुहोस्",
+        "↻  ୱିଜେଟ୍‌ଗୁଡ଼ିକୁ ଏବେ ସତେଜ କରନ୍ତୁ",
+        "↻  ਵਿਜੇਟ ਹੁਣੇ ਤਾਜ਼ਾ ਕਰੋ",
+        "↻  विजेटानि अधुना नवीकुर्वन्तु",
+        "↻  ᱣᱤᱡᱮᱴ ᱱᱤᱛ ᱱᱟᱣᱟ ᱢᱮ",
+        "↻  ويجٽ ھاڻي تازا ڪريو",
+        "↻  விட்ஜெட்களை இப்போது புதுப்பிக்கவும்",
+        "↻  విడ్జెట్‌లను ఇప్పుడే నవీకరించండి",
+        "↻  ویجٹس ابھی تازہ کریں",
+    ],
+}
+if len(locale_order := [
+    "as", "bn", "brx", "doi", "gu", "hi", "kn", "ks", "kok", "mai", "ml",
+    "mni", "mr", "ne", "or", "pa", "sa", "sat", "sd", "ta", "te", "ur",
+]) != 22:
+    raise SystemExit("Unexpected NewsTally locale order.")
+existing_phrase_keys = {
+    match.group(1)
+    for line in filtered_phrase_lines
+    if (match := re.match(r'^\s*"((?:[^"\\]|\\.)*)"\s+to\s+listOf\(', line))
+}
+phrase_close_index = max(
+    i for i, line in enumerate(filtered_phrase_lines) if line.strip() == ")"
+)
+for key, values in required_locale_phrases.items():
+    if len(values) != len(locale_order):
+        raise SystemExit(f"{key}: expected 22 locale translations, received {len(values)}.")
+    if key in existing_phrase_keys:
+        continue
+    block = [f'        "{key}" to listOf(']
+    block.extend(f'            "{value}",' for value in values)
+    block.append("        ),")
+    filtered_phrase_lines[phrase_close_index:phrase_close_index] = block
+    phrase_close_index += len(block)
+    existing_phrase_keys.add(key)
+
 last_nonempty_phrase_line = next(
     (line for line in reversed(filtered_phrase_lines) if line.strip()), ""
 )
