@@ -117,8 +117,35 @@ jobs:
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
           set -eo pipefail
-          gradle --no-daemon --max-workers=2 --stacktrace --console=plain :app:testDebugUnitTest :app:assembleRelease
+          if gradle --no-daemon --max-workers=2 --stacktrace --console=plain :app:testDebugUnitTest :app:assembleRelease; then
+            echo "Native Kotlin unit tests and release variant build passed."
+          else
+            echo "Gradle tests/build failed. Extracting exact JUnit assertion details:"
+            python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
 
+          reports = sorted(Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
+          failures = 0
+          for report in reports:
+              try:
+                  root = ET.parse(report).getroot()
+              except ET.ParseError as error:
+                  print(f"Could not parse {report}: {error}")
+                  continue
+              for case in root.iter("testcase"):
+                  for failure in list(case.findall("failure")) + list(case.findall("error")):
+                      failures += 1
+                      print(f"FAILED TEST: {case.attrib.get('name', '?')}")
+                      print(f"CLASS: {case.attrib.get('classname', '?')}")
+                      print(f"DETAIL: {failure.attrib.get('message', '')}")
+                      if failure.text:
+                          print(failure.text[-6000:])
+          if failures == 0:
+              print("No JUnit XML failure element was found; inspect the Gradle error above.")
+          PY
+            exit 1
+          fi
       - name: Verify generated APK and packaged notification drawable
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
