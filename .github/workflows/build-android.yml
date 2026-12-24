@@ -1,4 +1,4 @@
-# 2026-12-23: build and verify NewsTally's expanded multilingual UI while keeping ML Kit model packs out of the APK.
+# 2026-12-24: generate 70 static Android locales in GitHub Actions and build signed APK/AAB without runtime translation.
 # 2026-12-23: release the permission-safe inbox and one-minute all-news FCM delivery from the current NTM source.
 # 2026-12-23: show push headlines only and open the exact main/Live News article on tap.
 # 2026-12-22: rerun Kotlin compilation after the autheNT Autofill unlock EditText API fix; release only after tests pass.
@@ -24,8 +24,6 @@
 # 2026-12-20: do not let Play Integrity provider setup failure suppress FirebaseApp/FirebaseAuth initialization.
 # 2026-12-20: package the website-style For You engine and Android 17 API 37 while preserving the exact original launcher artwork.
 # 2026-12-20: use the existing black/blue NewsTally square wordmark as the launcher icon and the fully visible splash mark; no replacement NT/circle art.
-# 2026-12-20: support the seven most-spoken Indian languages with local ML Kit translation and rural Hinglish defaults; remove the second red splash and duplicate feed refresh row.
-# 2026-12-20: fix ML Kit DownloadConditions import, Profile language OutlinedButton import, and translated Latest News widget footer labels.
 # 2026-12-20: perform fresh rural geocoding after first render so language detection never holds the splash screen open.
 # 2026-12-20: publish Android 17 API 37 in the site update metadata.
 # 2026-12-20: capture detailed Gradle diagnostics for native Android compile/test failures.
@@ -573,6 +571,7 @@ jobs:
           FEATURES="app/src/main/java/in/newstally/app/ui/NativeMoreFeatureScreens.kt"
           WIDGETS="app/src/main/java/in/newstally/app/widgets/NewsTallyWidgets.kt"
           WIDGET_WORKER="app/src/main/java/in/newstally/app/widgets/NativeWidgetRefreshWorker.kt"
+          LANGUAGE_WORKER="app/src/main/java/in/newstally/app/language/NativeLanguageDownloadWorker.kt"
           MANIFEST="app/src/main/AndroidManifest.xml"
           grep -Fq 'TrendingRailCard(article, index + 1, onArticle)' "$APP_UI"
           grep -Fq 'HomeTop50Module(' "$APP_UI"
@@ -789,6 +788,16 @@ jobs:
         run: |
           set -euo pipefail
           gradle --no-daemon --max-workers=2 --stacktrace :app:assembleRelease :app:bundleRelease
+
+      - name: Upload signed APK and AAB build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: newstally-signed-release-apk-aab-${{ env.APP_VERSION_NAME }}
+          path: |
+            ${{ runner.temp }}/newstally-native-source/native-android/app/build/outputs/apk/release/*.apk
+            ${{ runner.temp }}/newstally-native-source/native-android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Verify APK package, version, signature and update compatibility
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
