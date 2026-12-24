@@ -1043,3 +1043,4 @@ jobs:
 # ci(android): rerun the signed release after correcting the AppCompat theme patch.
 # 2026-12-25: compile the complete bundled 22-language static Android UI catalog.
 # 2026-12-25: fix the early closing delimiter in the 22-language phrase map and rerun Kotlin tests.
+# 2026-12-25: move remaining Hinglish key/value entries out of the typed 22-language map.
