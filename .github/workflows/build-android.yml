@@ -142,8 +142,8 @@ jobs:
           # both non-word characters, which made the previous validator miss it.
           def style_pattern(name):
               return re.compile(
-                  r'<style\\b(?=[^>]*\\bname=["\\']' + re.escape(name) +
-              r'["\\'])[^>]*>',
+                  r'<style\b(?=[^>]*\bname=["\']' + re.escape(name) +
+              r'["\'])[^>]*>',
               re.DOTALL
               )
 
@@ -158,7 +158,7 @@ jobs:
 
               def fix_app(match):
                   tag = match.group(0)
-                  parent = re.search(r'\\bparent\\s*=\\s*["\\'][^"\\']+["\\']', tag)
+                  parent = re.search(r'\bparent\s*=\s*["\'][^"\']+["\']', tag)
                   desired = 'parent="Theme.AppCompat.DayNight.NoActionBar"'
                   if parent:
                       return tag[:parent.start()] + desired + tag[parent.end():]
@@ -188,7 +188,7 @@ jobs:
               splash_start = source.find(tag)
               splash_end = source.find("</style>", splash_start)
               splash_body = source[splash_start:splash_end if splash_end >= 0 else len(source)]
-              if not re.search(r'<item\\s+name=["\\']postSplashScreenTheme["\\']>\\s*@style/Theme.NewsTally\\s*</item>', splash_body):
+              if not re.search(r'<item\s+name=["\']postSplashScreenTheme["\']>\s*@style/Theme.NewsTally\s*</item>', splash_body):
                   raise SystemExit(f"{path}: splash theme must hand off to @style/Theme.NewsTally.")
               print(f"Verified splash hand-off: {path}")
 
