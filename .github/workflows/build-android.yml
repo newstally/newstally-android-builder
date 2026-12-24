@@ -1,4 +1,4 @@
-# 2026-12-24: build the signed app with on-device ML Kit UI translation; no Cloudflare or build-time translator.
+# 2026-12-24: rebuild after restoring Profile screen state for the native ML Kit localization release.
 
 # 2026-12-23: release the permission-safe inbox and one-minute all-news FCM delivery from the current NTM source.
 # 2026-12-23: show push headlines only and open the exact main/Live News article on tap.
@@ -326,6 +326,9 @@ jobs:
           grep -Fq 'translate = false' "$APP_UI"
           grep -Fq 'translate = false' "$FOR_YOU"
           grep -Fq 'translate = false' "$DISCOVERY"
+          grep -Fq 'var user by remember' "$APP_UI"
+          grep -Fq 'var appCheckStatus by remember' "$APP_UI"
+          grep -Fq 'var availableUpdate by remember' "$APP_UI"
 
           if grep -R -nE 'language\.newstally\.in|GoogleTranslator|deep-translator|translateRemoteSegment|TRANSLATION_BASE_URL' app/src/main; then
             echo "::error::A remote translation endpoint is still referenced in the installed Android app."
