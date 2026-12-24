@@ -1,5 +1,5 @@
-# 2026-12-24: generate 70 static Android locales in GitHub Actions and build signed APK/AAB without runtime translation.
-# 2026-12-24: build UI translation chunks as single paced requests to avoid Google endpoint request bursts.
+# 2026-12-24: build the signed app with on-device ML Kit UI translation; no Cloudflare or build-time translator.
+
 # 2026-12-23: release the permission-safe inbox and one-minute all-news FCM delivery from the current NTM source.
 # 2026-12-23: show push headlines only and open the exact main/Live News article on tap.
 # 2026-12-22: rerun Kotlin compilation after the autheNT Autofill unlock EditText API fix; release only after tests pass.
@@ -122,30 +122,6 @@ jobs:
           echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
           echo "Verified Kotlin-only native source: $SOURCE_REF ($SOURCE_SHA)"
-
-      - name: Set up Python 3.12 for build-time localization
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Restore build-time translation cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/newstally-translation-cache.json
-          key: newstally-native-translation-cache-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            newstally-native-translation-cache-${{ runner.os }}-
-
-      - name: Generate Android static translations on the runner
-        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
-        env:
-          NT_LOCALIZATION_CACHE: ${{ runner.temp }}/newstally-translation-cache.json
-        run: |
-          set -euo pipefail
-          python -m pip install --upgrade pip
-          python -m pip install --requirement requirements-localization.txt
-          python -m py_compile scripts/translate_strings.py
-          python scripts/translate_strings.py
 
       - name: Verify autheNT Android 15+ vault and Autofill integration
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
@@ -305,67 +281,57 @@ jobs:
           fi
           echo "Verified the existing black/blue NewsTally wordmark is retained for launcher and splash, with compact selected-state navigation and full article reader actions."
 
-      - name: Verify generated app locales and absence of runtime translation services
+      - name: Verify on-device ML Kit localization and unchanged server content
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
           set -euo pipefail
           APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
           TEXT="app/src/main/java/in/newstally/app/ui/NewsTallyText.kt"
           LANGUAGE="app/src/main/java/in/newstally/app/language/NativeLanguageManager.kt"
-          LOCALE_PICKER="app/src/main/java/in/newstally/app/ui/NativeLanguagePickerDialog.kt"
           WIDGETS="app/src/main/java/in/newstally/app/widgets/NewsTallyWidgets.kt"
+          FOR_YOU="app/src/main/java/in/newstally/app/ui/NativeForYouScreen.kt"
+          DISCOVERY="app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt"
+          SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
           MANIFEST="app/src/main/AndroidManifest.xml"
           GRADLE_FILE="app/build.gradle.kts"
+          LOCALES="app/src/main/res/xml/locales_config.xml"
 
-          test -s scripts/translate_strings.py
-          test -s requirements-localization.txt
-          test -s app/src/main/res/xml/locales_config.xml
-          test -s app/src/main/res/values/nt_ui_generated.xml
-          test -s app/src/main/res/values-ar/strings.xml
-          test -s app/src/main/res/values-ar/nt_ui_generated.xml
-          test -s app/src/main/res/values-ur/strings.xml
-          test -s app/src/main/res/values-he/strings.xml
-          test -s app/supported-resource-configurations.txt
-
-          LOCALE_DIR_COUNT="$(find app/src/main/res -maxdepth 1 -type d -name 'values-*' | wc -l)"
-          if [ "$LOCALE_DIR_COUNT" -lt 69 ]; then
-            echo "::error::Expected at least 69 generated translated Android resource folders; found $LOCALE_DIR_COUNT."
+          test -s "$LOCALES"
+          test ! -e scripts/translate_strings.py
+          test ! -e requirements-localization.txt
+          test ! -e app/src/main/java/in/newstally/app/language/LocalizedUiStrings.kt
+          test ! -e app/src/main/java/in/newstally/app/language/NativeLanguageDownloadWorker.kt
+          LOCALE_COUNT="$(grep -c '<locale android:name=' "$LOCALES")"
+          if [ "$LOCALE_COUNT" -ne 60 ]; then
+            echo "::error::Expected 60 declared app locale tags (59 ML Kit codes plus Hinglish), found $LOCALE_COUNT."
             exit 1
           fi
 
+          grep -Fq 'implementation("com.google.mlkit:translate:17.0.3")' "$GRADLE_FILE"
+          grep -Fq 'Translation.getClient(' "$LANGUAGE"
+          grep -Fq 'downloadModelIfNeeded(' "$LANGUAGE"
+          grep -Fq 'DownloadConditions.Builder().build()' "$LANGUAGE"
+          grep -Fq 'TranslateLanguage.HINDI' "$LANGUAGE"
+          grep -Fq 'fun cachedTranslation(' "$LANGUAGE"
+          grep -Fq 'manager.cachedTranslation(source, languageCode)' "$WIDGETS"
+          grep -Fq 'NativeLanguagePickerDialog' "$APP_UI"
+          grep -Fq 'AppCompatDelegate.setApplicationLocales' "$APP_UI"
+          grep -Fq 'if (safePreference == "hinglish") "hi-Latn"' "$APP_UI"
+          grep -Fq 'NewsTallyLanguages.supportedCodes' "$SETTINGS"
+          grep -Fq 'fun isRightToLeft(code: String)' "$LANGUAGE"
           grep -Fq 'android:supportsRtl="true"' "$MANIFEST"
           grep -Fq 'android:localeConfig="@xml/locales_config"' "$MANIFEST"
           grep -Fq 'androidx.appcompat.app.AppLocalesMetadataHolderService' "$MANIFEST"
-          grep -Fq 'android:name="autoStoreLocales"' "$MANIFEST"
-          grep -Fq 'android:value="true"' "$MANIFEST"
-          grep -Fq 'androidx.appcompat:appcompat:1.8.0' "$GRADLE_FILE"
-          grep -Fq 'resourceConfigurations += generatedResourceConfigurations' "$GRADLE_FILE"
-          grep -Fq 'generateLocaleConfig = false' "$GRADLE_FILE"
-
-          grep -Fq 'AppCompatDelegate.setApplicationLocales' "$APP_UI"
-          grep -Fq 'NativeLanguagePickerDialog' "$APP_UI"
-          grep -Fq 'LocaleListCompat.forLanguageTags' "$APP_UI"
-          grep -Fq 'LocaleListCompat.getEmptyLocaleList' "$APP_UI"
-          grep -Fq 'LocalizedUiStrings.resolve(context, text)' "$TEXT"
-          grep -Fq 'LocalizedUiStrings.resolve(context, source)' "$WIDGETS"
-          grep -Fq 'fun isRightToLeft(code: String)' "$LANGUAGE"
-          grep -Fq 'LocalLayoutDirection provides' "$APP_UI"
-          grep -Fq 'val spokenText = sourceText' "$APP_UI"
-
-          if [ -e app/src/main/java/in/newstally/app/language/NativeLanguageDownloadWorker.kt ]; then
-            echo "::error::The runtime language model download worker must not exist."
-            exit 1
-          fi
-          if grep -R -nE 'language\.newstally\.in|com\.google\.mlkit:translate|com\.google\.mlkit\.nl\.translate|NativeLanguageDownloadWorker' app/src/main; then
-            echo "::error::A runtime translation endpoint, ML Kit translation dependency or download worker remains in the Android app."
-            exit 1
-          fi
           grep -Fq 'translate: Boolean = true' "$TEXT"
-          grep -Fq 'NewsTallyLanguages.supportedCodes' app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt
-          grep -Fq 'NTText("NewsTally Help Centre"' app/src/main/java/in/newstally/app/ui/NativeSupportScreens.kt
-          grep -Fq 'NTText("Weather"' app/src/main/java/in/newstally/app/ui/NativeMoreFeatureScreens.kt
-          grep -Fq 'NTText("Password Manager' app/src/main/java/in/newstally/app/ui/NativeAutheNTVaultScreen.kt
-          echo "Verified 70 locale tags, generated RTL resources, searchable AppCompat picker, static Compose/widget localization, unchanged server news, and no runtime translator or Cloudflare translation endpoint."
+          grep -Fq 'translate = false' "$APP_UI"
+          grep -Fq 'translate = false' "$FOR_YOU"
+          grep -Fq 'translate = false' "$DISCOVERY"
+
+          if grep -R -nE 'language\.newstally\.in|GoogleTranslator|deep-translator|translateRemoteSegment|TRANSLATION_BASE_URL' app/src/main; then
+            echo "::error::A remote translation endpoint is still referenced in the installed Android app."
+            exit 1
+          fi
+          echo "Verified ML Kit on-device models, 59 supported ML Kit language codes plus Hinglish, cache-only widgets, RTL locale metadata and unchanged server-fed news."
 
       - name: Verify website-matched For You logic and Android 17 graphics
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
