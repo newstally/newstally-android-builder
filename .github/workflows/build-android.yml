@@ -139,7 +139,7 @@ jobs:
           # applies its postSplashScreenTheme before AppCompatActivity.onCreate().
           res = Path("app/src/main/res")
           theme_name = "Theme.NewsTally"
-          pattern = re.compile(r'(<style\\s+name="' + re.escape(theme_name) + r'"\\b[^>]*)(/?>)')
+          pattern = re.compile(r'(<style\s+name="' + re.escape(theme_name) + r'"\b[^>]*)(/?>)')
           found = []
           for values_dir in res.glob("values*"):
               if not values_dir.is_dir():
@@ -151,8 +151,8 @@ jobs:
                       continue
                   for match in reversed(matches):
                       tag = match.group(1)
-                      if re.search(r'\\bparent\\s*=', tag):
-                          tag = re.sub(r'\\bparent\\s*=\\s*"[^"]+"',
+                      if re.search(r'\bparent\s*=', tag):
+                          tag = re.sub(r'\bparent\s*=\s*"[^"]+"',
                                        'parent="Theme.AppCompat.DayNight.NoActionBar"', tag, count=1)
                       else:
                           tag += ' parent="Theme.AppCompat.DayNight.NoActionBar"'
@@ -175,10 +175,10 @@ jobs:
           splash_matches = []
           for path in splash_files:
               source = path.read_text(encoding="utf-8")
-              if re.search(r'<style\\s+name="Theme.NewsTally.Splash"\\b', source):
+              if re.search(r'<style\s+name="Theme.NewsTally.Splash"\b', source):
                   if '@style/Theme.NewsTally' not in source:
                       raise SystemExit(f"{path}: splash theme is missing postSplashScreenTheme -> Theme.NewsTally.")
-                  if not re.search(r'<style\\s+name="Theme.NewsTally.Splash"\\b[^>]*parent="Theme.SplashScreen"', source):
+                  if not re.search(r'<style\s+name="Theme.NewsTally.Splash"\b[^>]*parent="Theme.SplashScreen"', source):
                       raise SystemExit(f"{path}: splash theme must retain Theme.SplashScreen parent.")
                   splash_matches.append(path)
           if not splash_matches:
