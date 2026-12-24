@@ -1,5 +1,5 @@
 # 2026-12-24: retry signed release using Google-hosted Maven Central mirrors after upstream 429 throttling.
-# 2026-12-24: rebuild from latest ML Kit language catalogue tests.
+# 2026-12-24: replace downloadable ML Kit translation with bundled offline Indian-language UI phrases.
 # 2026-12-24: rebuild with Google Maven Central mirror after upstream 429 responses.
 
 # 2026-12-23: release the permission-safe inbox and one-minute all-news FCM delivery from the current NTM source.
@@ -362,12 +362,13 @@ jobs:
           fi
           echo "Verified the existing black/blue NewsTally wordmark is retained for launcher and splash, with compact selected-state navigation and full article reader actions."
 
-      - name: Verify on-device ML Kit localization and unchanged server content
+      - name: Verify bundled offline Indian-language UI and unchanged news content
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
           set -euo pipefail
           APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
           TEXT="app/src/main/java/in/newstally/app/ui/NewsTallyText.kt"
+          STATIC_UI="app/src/main/java/in/newstally/app/ui/NativeStaticTranslations.kt"
           LANGUAGE="app/src/main/java/in/newstally/app/language/NativeLanguageManager.kt"
           WIDGETS="app/src/main/java/in/newstally/app/widgets/NewsTallyWidgets.kt"
           FOR_YOU="app/src/main/java/in/newstally/app/ui/NativeForYouScreen.kt"
@@ -375,30 +376,36 @@ jobs:
           SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
           MANIFEST="app/src/main/AndroidManifest.xml"
           GRADLE_FILE="app/build.gradle.kts"
-          SETTINGS_FILE="settings.gradle.kts"
           LOCALES="app/src/main/res/xml/locales_config.xml"
+          LANGUAGE_TESTS="app/src/test/java/in/newstally/app/language/NewsTallyLanguagesTest.kt"
+          STATIC_TESTS="app/src/test/java/in/newstally/app/ui/NativeStaticTranslationsTest.kt"
 
           test -s "$LOCALES"
-          grep -Fq 'maven-central-asia.storage-download.googleapis.com/maven2/' "$SETTINGS_FILE"
-          grep -Fq 'maven-central.storage-download.googleapis.com/maven2/' "$SETTINGS_FILE"
-          grep -Fq 'repo1.maven.org/maven2/' "$SETTINGS_FILE"
+          test -s "$STATIC_UI"
+          test -s "$STATIC_TESTS"
           test ! -e scripts/translate_strings.py
           test ! -e requirements-localization.txt
           test ! -e app/src/main/java/in/newstally/app/language/LocalizedUiStrings.kt
           test ! -e app/src/main/java/in/newstally/app/language/NativeLanguageDownloadWorker.kt
           LOCALE_COUNT="$(grep -c '<locale android:name=' "$LOCALES")"
-          if [ "$LOCALE_COUNT" -ne 60 ]; then
-            echo "::error::Expected 60 declared app locale tags (59 ML Kit codes plus Hinglish), found $LOCALE_COUNT."
+          if [ "$LOCALE_COUNT" -ne 24 ]; then
+            echo "::error::Expected 24 app locale tags (22 scheduled Indian languages, English and Hinglish), found $LOCALE_COUNT."
             exit 1
           fi
 
-          grep -Fq 'implementation("com.google.mlkit:translate:17.0.3")' "$GRADLE_FILE"
-          grep -Fq 'Translation.getClient(' "$LANGUAGE"
-          grep -Fq 'downloadModelIfNeeded(' "$LANGUAGE"
-          grep -Fq 'DownloadConditions.Builder().build()' "$LANGUAGE"
-          grep -Fq 'TranslateLanguage.HINDI' "$LANGUAGE"
-          grep -Fq 'fun cachedTranslation(' "$LANGUAGE"
-          grep -Fq 'manager.cachedTranslation(source, languageCode)' "$WIDGETS"
+          if grep -R -nE 'com[.]google[.]mlkit|TranslateLanguage|Translation[.]getClient|downloadModelIfNeeded|DownloadConditions|cachedTranslation|downloadLanguagePack' app/src/main; then
+            echo "::error::A translation model, downloader or legacy cache translator remains in Android source."
+            exit 1
+          fi
+          if grep -Fq 'com.google.mlkit:translate' "$GRADLE_FILE"; then
+            echo "::error::The ML Kit translation dependency must not be packaged."
+            exit 1
+          fi
+          grep -Fq 'NativeStaticTranslations.translate(text, language)' "$TEXT"
+          grep -Fq 'NativeStaticTranslations.translate(source, languageCode)' "$WIDGETS"
+          grep -Fq '"Privacy Policy" to listOf' "$STATIC_UI"
+          grep -Fq '"Terms & Conditions" to listOf' "$STATIC_UI"
+          grep -Fq '"About NewsTally" to listOf' "$STATIC_UI"
           grep -Fq 'NativeLanguagePickerDialog' "$APP_UI"
           grep -Fq 'AppCompatDelegate.setApplicationLocales' "$APP_UI"
           grep -Fq 'if (safePreference == "hinglish") "hi-Latn"' "$APP_UI"
@@ -411,17 +418,18 @@ jobs:
           grep -Fq 'translate = false' "$APP_UI"
           grep -Fq 'translate = false' "$FOR_YOU"
           grep -Fq 'translate = false' "$DISCOVERY"
-          grep -Fq 'exposesIndianLanguagesThatHaveOnDeviceMlKitModels' app/src/test/java/in/newstally/app/language/NewsTallyLanguagesTest.kt
-          grep -Fq 'automaticLanguageFallsBackSafely' app/src/test/java/in/newstally/app/language/NewsTallyLanguagesTest.kt
+          grep -Fq 'exposesAllIndianScheduledLanguagesPlusEnglishAndHinglish' "$LANGUAGE_TESTS"
+          grep -Fq 'everyBundledLanguageHasNavigationAndPolicyLabels' "$STATIC_TESTS"
+          grep -Fq 'unmatchedEditorialTextIsNotChanged' "$STATIC_TESTS"
           grep -Fq 'var user by remember' "$APP_UI"
           grep -Fq 'var appCheckStatus by remember' "$APP_UI"
           grep -Fq 'var availableUpdate by remember' "$APP_UI"
 
-          if grep -R -nE 'language\.newstally\.in|GoogleTranslator|deep-translator|translateRemoteSegment|TRANSLATION_BASE_URL' app/src/main; then
+          if grep -R -nE 'language[.]newstally[.]in|GoogleTranslator|deep-translator|translateRemoteSegment|TRANSLATION_BASE_URL' app/src/main; then
             echo "::error::A remote translation endpoint is still referenced in the installed Android app."
             exit 1
           fi
-          echo "Verified ML Kit on-device models, 59 supported ML Kit language codes plus Hinglish, cache-only widgets, RTL locale metadata and unchanged server-fed news."
+          echo "Verified bundled offline UI phrase translations, 22 Indian scheduled languages plus English and Hinglish, RTL metadata, no model downloads, and unchanged server-fed news."
 
       - name: Verify website-matched For You logic and Android 17 graphics
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
