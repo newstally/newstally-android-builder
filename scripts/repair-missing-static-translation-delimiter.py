@@ -63,7 +63,7 @@ for i, line in enumerate(phrase_lines):
 # coverage tests. Their original scalar Hinglish rows are retained separately
 # in the Hinglish map; these arrays are for the 22 Indian-language locale order.
 required_locale_phrases = {
-    "See all  →": [
+    "See all →": [
         "সকলো চাওক →",
         "সব দেখুন →",
         "गासैखौ नाय →",
@@ -87,7 +87,7 @@ required_locale_phrases = {
         "అన్నీ చూడండి →",
         "سب دیکھیں →",
     ],
-    "↻  Refresh widgets now": [
+    "↻ Refresh widgets now": [
         "↻  ৱিজেটসমূহ এতিয়াই সতেজ কৰক",
         "↻  উইজেটগুলো এখনই রিফ্রেশ করুন",
         "↻  विजेटफोरखौ दानो रिफ्रेस खालाम",
