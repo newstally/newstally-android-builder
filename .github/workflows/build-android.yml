@@ -40,6 +40,7 @@ on:
     branches:
       - main
     paths:
+      - ".build-android-trigger"
       - ".github/workflows/build-android.yml"
   workflow_dispatch:
     inputs:
@@ -64,7 +65,7 @@ concurrency:
 
 jobs:
   build-native-android:
-    if: "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'ci(android):') }}"
+    if: "${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release(android):')) }}"
     name: Build, test, sign and publish native Kotlin APK
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -103,6 +104,9 @@ jobs:
           SOURCE_REF: ${{ inputs.source_ref }}
         run: |
           set -euo pipefail
+          if [ -z "${SOURCE_REF:-}" ] && [ -f "$GITHUB_WORKSPACE/.build-android-trigger" ]; then
+            SOURCE_REF="$(tr -d '\r\n' < "$GITHUB_WORKSPACE/.build-android-trigger")"
+          fi
           SOURCE_REF="${SOURCE_REF:-feature/global-static-ui-localization}"
           if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
             echo "::error::SOURCE_REPO_TOKEN is missing."
