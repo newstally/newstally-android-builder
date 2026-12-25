@@ -465,12 +465,22 @@ async function handleNewsroomRequest(request, env, origin) {
       return json({ ok: true, sourceId: id, status: "review_required", message: "Source added disabled. Discover its feed, check terms/robots and record permission before approving." }, 201, origin);
     }
 
-    const sourceAction = path.match(/^\/sources\/([A-Za-z0-9_-]+)\/(approve|disable)$/);
+    const sourceAction = path.match(/^\/sources\/([A-Za-z0-9_-]+)\/(approve|disable|feed)$/);
     if (sourceAction && method === "POST") {
       const sourceId = sourceAction[1];
       const action = sourceAction[2];
       const source = await db.prepare("SELECT id,source_role,site_url,feed_url,source_type FROM nt_knowledge_sources WHERE id=? AND source_type IN ('newsroom_candidate','newsroom_rss')").bind(sourceId).first();
       if (!source) return json({ error: "Source not found." }, 404, origin);
+      if (action === "feed") {
+        const input = await request.json();
+        const siteUrl = safeHttpsUrl(source.site_url);
+        const feedUrl = safeHttpsUrl(input.feedUrl);
+        if (!siteUrl || !feedUrl || !hostMatches(siteUrl, feedUrl)) return json({ error: "The feed must use HTTPS and belong to the registered source website." }, 400, origin);
+        const now = Date.now();
+        await db.prepare("UPDATE nt_knowledge_sources SET source_type='newsroom_rss',feed_url=?,enabled=0,permission_status='review_required',license_status='review_required',discovery_status='feed_found',next_check_at_ms=0,last_error=NULL,updated_at_ms=? WHERE id=?")
+          .bind(feedUrl.toString(), now, sourceId).run();
+        return json({ ok: true, status: "review_required", sourceId: sourceId, feedUrl: feedUrl.toString(), message: "Feed attached but remains disabled until its legal/permission basis is approved." }, 200, origin);
+      }
       if (action === "disable") {
         await db.prepare("UPDATE nt_knowledge_sources SET enabled=0,permission_status='review_required',next_check_at_ms=0,updated_at_ms=? WHERE id=?").bind(Date.now(), sourceId).run();
         return json({ ok: true, status: "disabled" }, 200, origin);
