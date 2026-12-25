@@ -166,7 +166,12 @@ jobs:
           test -s "$APK"
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" | grep -q "package: name='in.newstally.app'"
-          "$AAPT" dump resources "$APK" | grep -Fq 'drawable/ic_notification'
+          RESOURCE_DUMP="$("$AAPT" dump resources "$APK")"
+          printf '%s\n' "$RESOURCE_DUMP" | grep -Fq 'drawable/ic_notification'
+          printf '%s\n' "$RESOURCE_DUMP" | grep -Fq 'newstally_splash_logo'
+          printf '%s\n' "$RESOURCE_DUMP" | grep -Fq 'newstally_wordmark'
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml | grep -Fq 'com.google.firebase.messaging.default_notification_icon'
+          echo "APK contains the NewsTally notification icon, full-wordmark splash drawable and Firebase default-icon metadata."
           echo "Unsigned QA APK built and checked: $(stat -c%s "$APK") bytes."
           echo "This workflow does not sign, release, deploy or publish the APK."
 
