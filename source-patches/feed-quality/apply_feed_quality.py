@@ -384,8 +384,8 @@ def patch_repository():
     rel = "native-android/app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt"
     t = read(rel)
     t = once(t,
-        'private val recommendationQueuePrefix = "recommendation_event_queue_"\n',
-        'private val recommendationQueuePrefix = "recommendation_event_queue_"\nprivate val ntquickFirstPageKey = stringPreferencesKey("ntquick_first_page_cache")\n',
+        'private val recommendationQueuePrefix = "recommendation_events_"\n',
+        'private val recommendationQueuePrefix = "recommendation_events_"\nprivate val ntquickFirstPageKey = stringPreferencesKey("ntquick_first_page_cache")\n',
         "NTquick local first page cache key")
     anchor = """    suspend fun shortFeed(category: String = "All", cursor: String? = null): NewsFeedPage {
         if (category.equals("All", true) || category.equals("For You", true)) {
