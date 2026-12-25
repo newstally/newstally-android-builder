@@ -37,7 +37,7 @@ function boundedOffset(rawValue, maximum = 100000) {
         "bounded non-negative search offset helper",
     )
 
-    old_search = """async function handleSearch(env, query, limit) {
+    old_search = r"""async function handleSearch(env, query, limit) {
   const q = (query || "").trim();
   if (q.length < 2) return json({ items: [] });
 
@@ -61,7 +61,7 @@ function boundedOffset(rawValue, maximum = 100000) {
     return json({ error: "search temporarily unavailable" }, 503);
   }
 }"""
-    new_search = """async function handleSearch(env, query, limit, offset = 0) {
+    new_search = r"""async function handleSearch(env, query, limit, offset = 0) {
   const q = (query || "").trim();
   if (q.length < 2) return json({ items: [], hasMore: false, nextOffset: null });
 
