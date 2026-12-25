@@ -54,10 +54,10 @@ def patch_worker():
         "        ? env.ANALYTICS_WRITE_LIMITER\n        : env.PUBLIC_API_LIMITER;",
         "recommendation rate limiting")
     t = replace_once(t,
-        "      if (isAnalyticsWrite) {\n        return await handleAnalyticsEvents(env, request);\n      }\n      if (isRecommendationRequest(request)) {\n        return await handleRecommendationRequest(request, env);\n      }\n      if (request.method !== \"GET\" && request.method !== \"HEAD\") {",
+        "      if (isAnalyticsWrite) {\n        return await handleAnalyticsEvents(env, request);\n      }\n      if (request.method !== \"GET\" && request.method !== \"HEAD\") {",
         "      if (isAnalyticsWrite) {\n        return await handleAnalyticsEvents(env, request);\n      }\n"
         "      if (isRecommendationRequest(request)) {\n        return await handleRecommendationRequest(request, env);\n      }\n"
-        "      if (request.method !== 'GET' && request.method !== 'HEAD') {",
+        "      if (request.method !== \"GET\" && request.method !== \"HEAD\") {",
         "recommendation routes")
     t = replace_once(t,
         '      routes: ["/feed", "/archive?year=", "/article/:id", "/hashtag/:tag", "/search?q=", "/analytics/event", "/analytics/trending"],',
