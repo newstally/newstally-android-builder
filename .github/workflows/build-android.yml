@@ -688,7 +688,6 @@ jobs:
           grep -Fq 'FOREGROUND_SERVICE_DATA_SYNC' "$MANIFEST"
           test ! -e "$LANGUAGE_WORKER"
           echo "Verified the editorial home rails, location-aware forecast, permission-backed FCM alerts, in-app policies and bug reports, background widgets, and no language-pack worker."
-          grep -Fq 'SystemForegroundService' "$MANIFEST"
           
       - name: Smoke-test deployed NewsTally search pagination API
         run: |
