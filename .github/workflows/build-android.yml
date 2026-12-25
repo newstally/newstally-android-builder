@@ -343,6 +343,7 @@ jobs:
           test -s "$LAUNCHER"
           grep -Fq 'windowSplashScreenAnimatedIcon' "$SPLASH_THEME"
           grep -Fq '@drawable/newstally_splash_logo' "$SPLASH_THEME"
+          grep -Fq '@drawable/newstally_splash_logo' app/src/main/res/values-night/themes.xml
           test -s app/src/main/res/drawable/newstally_splash_logo.xml
           grep -Fq '@drawable/newstally_wordmark' app/src/main/res/drawable/newstally_splash_logo.xml
           grep -Fq 'com.google.firebase.messaging.default_notification_icon' app/src/main/AndroidManifest.xml
@@ -457,6 +458,7 @@ jobs:
           grep -Fq 'android:roundIcon="@mipmap/ic_launcher_round"' "$MANIFEST"
           grep -Fq 'windowSplashScreenAnimatedIcon' app/src/main/res/values/themes.xml
           grep -Fq '@drawable/newstally_splash_logo' app/src/main/res/values/themes.xml
+          grep -Fq '@drawable/newstally_splash_logo' app/src/main/res/values-night/themes.xml
           test -s app/src/main/res/drawable/newstally_splash_logo.xml
           grep -Fq '@drawable/newstally_wordmark' app/src/main/res/drawable/newstally_splash_logo.xml
           grep -Fq 'android:statusBarColor">@android:color/transparent' app/src/main/res/values/themes.xml
