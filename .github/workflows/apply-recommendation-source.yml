@@ -8,17 +8,18 @@ on:
       - ".apply-recommendation-trigger"
       - ".apply-recommendation-trigger-v2"
       - ".apply-recommendation-trigger-v3"
+      - ".apply-recommendation-trigger-v4"
   workflow_dispatch:
     inputs:
       source_ref:
         description: Existing private NewsTally Android source branch to extend
         required: true
-        default: feature/android-splash-headline-notification-20261225
+        default: feature/personalized-recommendations-20261225
         type: string
       target_branch:
         description: New private feature branch to create
         required: true
-        default: feature/personalized-recommendations-20261225
+        default: feature/personalized-recommendations-v2-20261225
         type: string
 
 permissions:
@@ -94,7 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m py_compile source-patches/recommendations/scripts/apply_recommendation_engine.py
-          python source-patches/recommendations/scripts/apply_recommendation_engine.py             "$SOURCE_DIR" "$GITHUB_WORKSPACE"
+          python source-patches/recommendations/scripts/apply_recommendation_engine_v2.py             "$SOURCE_DIR" "$GITHUB_WORKSPACE"
 
       - name: Validate Worker JavaScript and D1 migration
         run: |
