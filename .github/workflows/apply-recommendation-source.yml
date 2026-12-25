@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - ".apply-recommendation-trigger"
+      - ".apply-recommendation-trigger-v2"
   workflow_dispatch:
     inputs:
       source_ref:
