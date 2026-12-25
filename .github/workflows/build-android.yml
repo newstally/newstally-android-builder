@@ -342,7 +342,13 @@ jobs:
           grep -Fq 'NewsTallyWordmark' "$DISCOVERY_UI"
           test -s "$LAUNCHER"
           grep -Fq 'windowSplashScreenAnimatedIcon' "$SPLASH_THEME"
-          grep -Fq '@drawable/ic_launcher' "$SPLASH_THEME"
+          grep -Fq '@drawable/newstally_splash_logo' "$SPLASH_THEME"
+          test -s app/src/main/res/drawable/newstally_splash_logo.xml
+          grep -Fq '@drawable/newstally_wordmark' app/src/main/res/drawable/newstally_splash_logo.xml
+          grep -Fq 'com.google.firebase.messaging.default_notification_icon' app/src/main/AndroidManifest.xml
+          grep -Fq 'android:resource="@drawable/ic_notification"' app/src/main/AndroidManifest.xml
+          grep -Fq '.setSmallIcon(R.drawable.ic_notification)' app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt
+          grep -Fq '.bigText(title)' app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt
           grep -Fq '@drawable/ic_launcher' app/src/main/res/mipmap-anydpi/ic_launcher.xml
           grep -Fq '@drawable/ic_launcher' app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
           grep -Fq '@mipmap/ic_launcher' app/src/main/AndroidManifest.xml
@@ -450,7 +456,9 @@ jobs:
           grep -Fq 'android:icon="@mipmap/ic_launcher"' "$MANIFEST"
           grep -Fq 'android:roundIcon="@mipmap/ic_launcher_round"' "$MANIFEST"
           grep -Fq 'windowSplashScreenAnimatedIcon' app/src/main/res/values/themes.xml
-          grep -Fq '@drawable/ic_launcher' app/src/main/res/values/themes.xml
+          grep -Fq '@drawable/newstally_splash_logo' app/src/main/res/values/themes.xml
+          test -s app/src/main/res/drawable/newstally_splash_logo.xml
+          grep -Fq '@drawable/newstally_wordmark' app/src/main/res/drawable/newstally_splash_logo.xml
           grep -Fq 'android:statusBarColor">@android:color/transparent' app/src/main/res/values/themes.xml
           grep -Fq 'android:navigationBarColor">@android:color/transparent' app/src/main/res/values/themes.xml
           grep -Fq '@drawable/ic_launcher' app/src/main/res/mipmap-anydpi/ic_launcher.xml
