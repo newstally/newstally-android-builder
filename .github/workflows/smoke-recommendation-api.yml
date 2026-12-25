@@ -7,6 +7,7 @@ on:
     paths:
       - ".smoke-recommendation-trigger"
       - ".smoke-recommendation-trigger-v2"
+      - ".smoke-recommendation-trigger-v3"
   workflow_dispatch:
 
 permissions:
@@ -67,6 +68,34 @@ jobs:
           }
           console.log(`Search pagination OK: page1=${page.items.length}, page2=${second.items.length}, hasMore=${page.hasMore}, nextOffset=${page.nextOffset}`);
           NODE
+
+      - name: Inspect live APK metadata and redirect
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sS --max-time 30 \
+            -H 'Accept: application/json' \
+            -H 'Cache-Control: no-cache, no-store' \
+            -H 'Pragma: no-cache' \
+            "https://newstally.in/apk/latest.json?inspect=$(date +%s)" \
+            -o "$RUNNER_TEMP/live-apk.json" \
+            -w 'HTTP %{http_code} | %{content_type} | %{size_download} bytes\n'
+          node - "$RUNNER_TEMP/live-apk.json" <<'NODE'
+          const fs = require('fs')
+          const value = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
+          console.log(JSON.stringify({
+            version: value.version, versionCode: value.versionCode,
+            sourceCommit: value.sourceCommit, sha256: value.sha256,
+            downloadUrl: value.downloadUrl, siteDownloadUrl: value.siteDownloadUrl,
+            signingCertificateSha256: value.signingCertificateSha256
+          }, null, 2))
+          NODE
+          curl -sS -I -L --max-time 30 \
+            -H 'Cache-Control: no-cache, no-store' \
+            https://newstally.in/downloads/NewsTally.apk \
+            -o "$RUNNER_TEMP/live-apk-headers.txt" \
+            -w 'Final HTTP %{http_code} | %{url_effective}\n'
+          cat "$RUNNER_TEMP/live-apk-headers.txt"
 
       - name: Verify CORS permits Authorization header
         shell: bash
