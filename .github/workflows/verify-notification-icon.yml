@@ -69,14 +69,14 @@ jobs:
           git -C "$SOURCE_DIR" init
           git -C "$SOURCE_DIR" remote add origin "https://github.com/newstally/newstallyv1.git"
           AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
-          TARGET_REF="refs/heads/feature/android-notification-nt-icon-pipeline-20261225"
+          TARGET_REF="refs/heads/feature/android-splash-headline-notification-20261225"
           BASE_REF="refs/heads/feature/global-static-ui-localization"
           if git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" fetch --depth 1 origin "$TARGET_REF"; then
-            git -C "$SOURCE_DIR" checkout -B feature/android-notification-nt-icon-pipeline-20261225 FETCH_HEAD
+            git -C "$SOURCE_DIR" checkout -B feature/android-splash-headline-notification-20261225 FETCH_HEAD
             echo "Continuing from the existing private feature branch."
           else
             git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" fetch --depth 1 origin "$BASE_REF"
-            git -C "$SOURCE_DIR" checkout -B feature/android-notification-nt-icon-pipeline-20261225 FETCH_HEAD
+            git -C "$SOURCE_DIR" checkout -B feature/android-splash-headline-notification-20261225 FETCH_HEAD
             echo "Created private feature branch from the current native source base."
           fi
           test -f "$SOURCE_DIR/native-android/settings.gradle.kts"
@@ -204,7 +204,7 @@ jobs:
             git commit -m "feat(android): use NewsTally NT notification icon"
           fi
           AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
-          git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:refs/heads/feature/android-notification-nt-icon-pipeline-20261225
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:refs/heads/feature/android-splash-headline-notification-20261225
           echo "Verified source change saved to the private feature branch by the public pipeline."
 
       - name: Upload QA-only APK
