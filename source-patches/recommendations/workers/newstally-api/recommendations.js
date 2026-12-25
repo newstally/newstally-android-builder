@@ -464,7 +464,7 @@ async function handleRecommendationEvents(request, env, userId) {
       'INSERT INTO nt_recommendation_feedback (user_id, surface, content_id, feedback, created_at_ms) ' +
       'SELECT user_id, surface, content_id, \'NOT_INTERESTED\', MAX(created_at_ms) ' +
       'FROM nt_recommendation_events WHERE user_id = ? AND surface = ? AND applied = 0 ' +
-      'AND event_type IN (?, ?) GROUP BY user_id, surface, content_id ' +
+      'AND event_type = ? GROUP BY user_id, surface, content_id ' +
       'ON CONFLICT(user_id, surface, content_id) DO UPDATE SET feedback = excluded.feedback, created_at_ms = excluded.created_at_ms'
     ).bind(userId, surface, surface === 'FOR_YOU' ? 'ARTICLE_NOT_INTERESTED' : 'SHORT_NOT_INTERESTED'));
     
