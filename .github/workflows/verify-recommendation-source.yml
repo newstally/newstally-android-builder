@@ -10,6 +10,7 @@ on:
       - ".verify-recommendation-trigger-v3"
       - ".verify-recommendation-trigger-v4"
       - ".verify-recommendation-trigger-v5"
+      - ".verify-recommendation-trigger-v6"
   workflow_dispatch:
     inputs:
       source_ref:
@@ -46,7 +47,7 @@ jobs:
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
             SOURCE_REF="${INPUT_SOURCE_REF}"
           else
-            SOURCE_REF="$(sed -n 's/^source_ref=//p' .verify-recommendation-trigger-v5 | head -n1)"
+            SOURCE_REF="$(sed -n 's/^source_ref=//p' .verify-recommendation-trigger-v6 | head -n1)"
           fi
           [[ "$SOURCE_REF" =~ ^feature/[A-Za-z0-9._/-]+$ ]] || { echo "::error::Expected a feature/* source ref"; exit 1; }
           echo "source_ref=$SOURCE_REF" >> "$GITHUB_OUTPUT"
