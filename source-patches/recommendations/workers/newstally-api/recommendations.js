@@ -630,9 +630,9 @@ async function handleRecommendationPreferences(request, env, userId) {
       env.DB.prepare('DELETE FROM nt_recommendation_events WHERE user_id = ? AND surface = ?').bind(userId, surface),
       env.DB.prepare(
         'INSERT INTO nt_recommendation_state (user_id, surface, paused, profile_version, interest_profile_json, blocked_content_ids_json, updated_at_ms) ' +
-        'VALUES (?, ?, 0, 1, '[], '[], ?) ' +
-        'ON CONFLICT(user_id, surface) DO UPDATE SET paused = 0, profile_version = profile_version + 1, ' +
-        'interest_profile_json = '[], blocked_content_ids_json = '[], updated_at_ms = excluded.updated_at_ms'
+        `VALUES (?, ?, 0, 1, '[]', '[]', ?)
+        ON CONFLICT(user_id, surface) DO UPDATE SET paused = 0, profile_version = profile_version + 1,
+        interest_profile_json = '[]', blocked_content_ids_json = '[]', updated_at_ms = excluded.updated_at_ms`
       ).bind(userId, surface, now),
     ]);
   } else {
