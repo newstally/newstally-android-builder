@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS nt_recommendation_state (
   surface TEXT NOT NULL CHECK (surface IN ('FOR_YOU', 'NTQUICK')),
   paused INTEGER NOT NULL DEFAULT 0,
   profile_version INTEGER NOT NULL DEFAULT 1,
+  interest_profile_json TEXT NOT NULL DEFAULT '[]',
+  blocked_content_ids_json TEXT NOT NULL DEFAULT '[]',
   updated_at_ms INTEGER NOT NULL,
   PRIMARY KEY (user_id, surface)
 ) WITHOUT ROWID;
