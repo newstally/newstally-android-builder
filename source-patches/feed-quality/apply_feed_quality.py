@@ -101,7 +101,21 @@ def patch_recommendations():
 
   for (const surface of ['FOR_YOU', 'NTQUICK']) {"""
     t = once(t, old, new, "write shared seen ids from real read/impression signals")
-    write(rel, t)
+    const cleanupOld = `  await env.DB.prepare(
+    'DELETE FROM nt_recommendation_events WHERE event_id IN (' +
+    'SELECT event_id FROM nt_recommendation_events WHERE created_at_ms < ? ORDER BY created_at_ms ASC LIMIT 500' +
+    ')'
+  ).bind(cutoff).run();`;
+  const cleanupNew = `  await env.DB.batch([
+    env.DB.prepare(
+      'DELETE FROM nt_recommendation_events WHERE event_id IN (' +
+      'SELECT event_id FROM nt_recommendation_events WHERE created_at_ms < ? ORDER BY created_at_ms ASC LIMIT 500' +
+      ')'
+    ).bind(cutoff),
+    env.DB.prepare('DELETE FROM nt_recommendation_seen WHERE last_seen_ms < ?').bind(Date.now() - 30 * 24 * 60 * 60 * 1000),
+  ]);`;
+  t = once(t, cleanupOld, cleanupNew, "bounded seen-history retention cleanup");
+  write(rel, t)
 
 def patch_worker():
     rel = "workers/newstally-api/worker.js"
@@ -145,6 +159,23 @@ async function handleDiscoveryFeed(env, url) {
       if (!row?.fid || !row?.collection || !String(row.title || "").trim()) continue;
       const id = row.collection === "ddnews" ? "dd_" + row.fid : row.fid;
       if (!merged.has(id)) merged.set(id, row);
+    }
+  }
+
+  // Use the partial index to find real editor-labelled stories without scanning
+  // unrelated article rows or limiting the pick to the newest few in a category.
+  if (section === "editors-choice") {
+    const editorial = await env.DB.prepare(
+      "SELECT * FROM articles INDEXED BY idx_articles_editorial_choices " +
+      "WHERE published_at_ms >= ? AND published_at_ms <= ? " +
+      "AND title IS NOT NULL AND TRIM(title) <> '' " +
+      "AND why_it_matters IS NOT NULL AND TRIM(why_it_matters) <> '' " +
+      "ORDER BY published_at_ms DESC, saved_at_ms DESC LIMIT 20"
+    ).bind(since, now + 5 * 60 * 1000).all();
+    for (const row of editorial.results || []) {
+      if (!row?.fid || !row?.collection) continue;
+      const id = row.collection === "ddnews" ? "dd_" + row.fid : row.fid;
+      merged.set(id, row);
     }
   }
 
