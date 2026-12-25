@@ -85,7 +85,7 @@ jobs:
           grep -q 'TRENDING_CACHE' "$SOURCE_DIR/workers/newstally-api/wrangler.jsonc"
 
       - name: Run Android unit tests and Kotlin compile
-        working-directory: ${{ env.SOURCE_DIR }}/native-android
+        working-directory: ${{ runner.temp }}/newstally-recommendation-verify/native-android
         run: |
           set -euo pipefail
           chmod +x ./gradlew
