@@ -136,7 +136,7 @@ jobs:
           PY
 
       - name: Install locked website dependencies
-        working-directory: ${{ env.SOURCE_DIR }}
+        working-directory: ${{ runner.temp }}/newstally-source
         run: npm ci --no-audit --no-fund
 
       - name: Run complete NewsTally test suite
