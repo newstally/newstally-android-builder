@@ -15,13 +15,14 @@ CREATE TABLE IF NOT EXISTS nt_recommendation_state (
 CREATE TABLE IF NOT EXISTS nt_recommendation_interests (
   user_id TEXT NOT NULL,
   surface TEXT NOT NULL CHECK (surface IN ('FOR_YOU', 'NTQUICK')),
-  interest_type TEXT NOT NULL CHECK (interest_type IN ('category', 'topic')),
+  interest_type TEXT NOT NULL CHECK (interest_type IN ('category', 'topic', 'entity')),
   interest_key TEXT NOT NULL,
   score REAL NOT NULL DEFAULT 50,
   positive_events INTEGER NOT NULL DEFAULT 0,
   negative_events INTEGER NOT NULL DEFAULT 0,
   last_event_ms INTEGER NOT NULL DEFAULT 0,
   updated_at_ms INTEGER NOT NULL,
+  is_explicit INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, surface, interest_type, interest_key)
 ) WITHOUT ROWID;
 
@@ -34,6 +35,7 @@ CREATE TABLE IF NOT EXISTS nt_recommendation_events (
   duration_ms INTEGER NOT NULL DEFAULT 0,
   category TEXT NOT NULL DEFAULT '',
   topic_keys TEXT NOT NULL DEFAULT '[]',
+  entity_keys TEXT NOT NULL DEFAULT '[]',
   weight REAL NOT NULL DEFAULT 0,
   occurred_at_ms INTEGER NOT NULL,
   created_at_ms INTEGER NOT NULL,
