@@ -1,0 +1,165 @@
+name: Apply NewsTally feed-quality hardening
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".apply-recommendation-trigger"
+      - ".apply-recommendation-trigger-v2"
+      - ".apply-recommendation-trigger-v3"
+      - ".apply-recommendation-trigger-v4"
+      - ".apply-recommendation-trigger-v5"
+      - ".apply-recommendation-trigger-v6"
+      - ".apply-recommendation-trigger-v7"
+      - ".apply-feed-quality-followup"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Existing private NewsTally Android source branch to extend
+        required: true
+        default: feature/personalized-recommendations-20261225
+        type: string
+      target_branch:
+        description: New private feature branch to create
+        required: true
+        default: feature/personalized-recommendations-v2-20261225
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-recommendation-source-sync
+  cancel-in-progress: false
+
+jobs:
+  apply-source-patch:
+    if: "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'recommendations:apply') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python and Node
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve source and target branches
+        id: refs
+        shell: bash
+        env:
+          INPUT_SOURCE_REF: ${{ inputs.source_ref }}
+          INPUT_TARGET_BRANCH: ${{ inputs.target_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            SOURCE_REF="${INPUT_SOURCE_REF}"
+            TARGET_BRANCH="${INPUT_TARGET_BRANCH}"
+          else
+            SOURCE_REF="$(sed -n 's/^source_ref=//p' .apply-feed-quality-followup | head -n1)"
+          TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .apply-feed-quality-followup | head -n1)"
+          fi
+          [[ "$SOURCE_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::Invalid source_ref"; exit 1; }
+          [[ "$TARGET_BRANCH" =~ ^feature/[A-Za-z0-9._/-]+$ ]] || { echo "::error::Target must be a feature/* branch"; exit 1; }
+          echo "source_ref=$SOURCE_REF" >> "$GITHUB_OUTPUT"
+          echo "target_branch=$TARGET_BRANCH" >> "$GITHUB_OUTPUT"
+          echo "Source ref: $SOURCE_REF"
+          echo "Target branch: $TARGET_BRANCH"
+
+      - name: Check out private source through the public runner
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ steps.refs.outputs.source_ref }}
+          TARGET_BRANCH: ${{ steps.refs.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
+            echo "::error::SOURCE_REPO_TOKEN is not configured."
+            exit 1
+          fi
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-recommendation-source"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone             --branch "$SOURCE_REF" --single-branch             https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          if git -C "$SOURCE_DIR" ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null 2>&1; then
+            echo "::error::Target branch already exists. Choose a new feature branch or review the existing branch."
+            exit 1
+          fi
+          git -C "$SOURCE_DIR" checkout -b "$TARGET_BRANCH"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
+
+      - name: Apply staged feed-quality hardening
+        run: |
+          set -euo pipefail
+          python -m py_compile source-patches/feed-quality/apply_feed_quality_followup.py
+          python source-patches/feed-quality/apply_feed_quality_followup.py "$SOURCE_DIR"
+
+      - name: Validate Worker JavaScript and D1 migration
+        run: |
+          set -euo pipefail
+          node --check "$SOURCE_DIR/workers/newstally-api/worker.js"
+          node --check "$SOURCE_DIR/workers/newstally-api/recommendations.js"
+          python - "$SOURCE_DIR/workers/newstally-api/migrations/0009_personalized_recommendations.sql" "$SOURCE_DIR/workers/newstally-api/migrations/0010_recommendation_seen.sql" <<'PY'
+          import sqlite3, sys
+          db = sqlite3.connect(":memory:")
+          db.executescript("""
+          CREATE TABLE articles (
+            fid TEXT, collection TEXT, title TEXT, published_at_ms INTEGER,
+            saved_at_ms INTEGER, why_it_matters TEXT
+          );
+          """)
+          db.executescript(open(sys.argv[1], encoding="utf-8").read())
+          db.executescript(open(sys.argv[2], encoding="utf-8").read())
+          required = {
+              "nt_recommendation_state",
+              "nt_recommendation_interests",
+              "nt_recommendation_events",
+              "nt_recommendation_feedback",
+              "nt_recommendation_seen",
+          }
+          present = {row[0] for row in db.execute(
+              "SELECT name FROM sqlite_master WHERE type='table'"
+          )}
+          missing = required - present
+          if missing:
+              raise SystemExit("Missing migrated tables: " + ", ".join(sorted(missing)))
+          indexes = {row[0] for row in db.execute(
+              "SELECT name FROM sqlite_master WHERE type='index'"
+          )}
+          if "idx_articles_editorial_choices" not in indexes:
+              raise SystemExit("Missing indexed editorial-choice lookup.")
+          print("Recommendation, seen-history and editorial discovery migrations verified.")
+          PY
+          grep -q 'TRENDING_CACHE' "$SOURCE_DIR/workers/newstally-api/wrangler.jsonc"
+
+      - name: Review staged diff
+        run: |
+          set -euo pipefail
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" status --short
+          git -C "$SOURCE_DIR" diff --stat
+
+      - name: Commit and push private feature branch
+        env:
+          TARGET_BRANCH: ${{ steps.refs.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          git -C "$SOURCE_DIR" add             workers/newstally-api/recommendations.js             workers/newstally-api/migrations/0010_recommendation_seen.sql             native-android/app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt             native-android/app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt
+          git -C "$SOURCE_DIR" commit -m "fix(feed): isolate NTquick cache and bound seen-history storage"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+          echo "### Recommendation source branch created" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Repository: newstally/newstallyv1" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Branch: `$TARGET_BRANCH`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit: `$(git -C "$SOURCE_DIR" rev-parse HEAD)`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- No APK was built or published by this workflow." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove private source checkout
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-recommendation-source"
