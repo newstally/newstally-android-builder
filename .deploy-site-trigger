@@ -4,3 +4,4 @@ Refresh deployment with cache-busting main-feed polling for the scheduled FCM no
 Refresh NewsTally production push payload: headline-only notification with article ID deep-link routing.
 
 Deploy the site after local-only translation cleanup and refreshed regression tests.
+Publish verified NewsTally Android APK metadata 3.00.20 versionCode 71 to the live /apk page after release verification.
