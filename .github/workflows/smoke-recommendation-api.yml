@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - ".smoke-recommendation-trigger"
+      - ".smoke-recommendation-trigger-v2"
   workflow_dispatch:
 
 permissions:
@@ -38,6 +39,34 @@ jobs:
           test "$STATUS" = "401"
           grep -q '"error":"authentication required"' "$RUNNER_TEMP/ntquick-feed.json"
           echo "NTquick route is live and Firebase authentication is enforced."
+
+      - name: Verify live NewsTally FTS search pagination contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const base = "https://newstally-api.newstallyofficial.workers.dev";
+          const headers = { "Origin": "https://newstally.in", "Accept": "application/json" };
+          const response = await fetch(`${base}/search?q=India&limit=3&offset=0`, {headers, signal: AbortSignal.timeout(20000)});
+          if (!response.ok) throw new Error(`Search API returned HTTP ${response.status}`);
+          const page = await response.json();
+          if (!Array.isArray(page.items) || typeof page.hasMore !== "boolean") {
+            throw new Error("Search API pagination schema is invalid: " + JSON.stringify(page).slice(0, 500));
+          }
+          if (page.nextOffset !== null && !Number.isInteger(page.nextOffset)) {
+            throw new Error("Search API nextOffset must be an integer or null.");
+          }
+          if (page.hasMore && page.nextOffset !== 3) {
+            throw new Error("Search API nextOffset did not advance by limit=3.");
+          }
+          const next = await fetch(`${base}/search?q=India&limit=3&offset=3`, {headers, signal: AbortSignal.timeout(20000)});
+          if (!next.ok) throw new Error(`Search API second page returned HTTP ${next.status}`);
+          const second = await next.json();
+          if (!Array.isArray(second.items) || typeof second.hasMore !== "boolean") {
+            throw new Error("Search API second-page pagination schema is invalid.");
+          }
+          console.log(`Search pagination OK: page1=${page.items.length}, page2=${second.items.length}, hasMore=${page.hasMore}, nextOffset=${page.nextOffset}`);
+          NODE
 
       - name: Verify CORS permits Authorization header
         shell: bash
