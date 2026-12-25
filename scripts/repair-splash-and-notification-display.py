@@ -16,12 +16,15 @@ import xml.etree.ElementTree as ET
 
 root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("native-android")
 manifest = root / "app/src/main/AndroidManifest.xml"
-themes = root / "app/src/main/res/values/themes.xml"
+theme_files = [
+    root / "app/src/main/res/values/themes.xml",
+    root / "app/src/main/res/values-night/themes.xml",
+]
 notification = root / "app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt"
 wordmark = root / "app/src/main/res/drawable-nodpi/newstally_wordmark.png"
 splash_drawable = root / "app/src/main/res/drawable/newstally_splash_logo.xml"
 
-for required in (manifest, themes, notification, wordmark,
+for required in (manifest, notification, wordmark,
                  root / "app/src/main/res/drawable/ic_notification.xml"):
     if not required.is_file():
         raise SystemExit(f"Required NewsTally Android source asset is missing: {required}")
@@ -53,19 +56,21 @@ else:
     splash_drawable.parent.mkdir(parents=True, exist_ok=True)
     splash_drawable.write_text(splash_xml, encoding="utf-8")
 
-theme_text = themes.read_text(encoding="utf-8")
-theme_text, theme_count = re.subn(
-    r'(<item\s+name="windowSplashScreenAnimatedIcon"\s*>)@drawable/[^<]+(</item>)',
-    r'\1@drawable/newstally_splash_logo\2',
-    theme_text,
-    count=1,
-)
-if theme_count != 1:
+for theme_path in theme_files:
+    if not theme_path.is_file():
+        raise SystemExit(f"Android theme resource is missing: {theme_path}")
+    theme_text = theme_path.read_text(encoding="utf-8")
+    theme_text, theme_count = re.subn(
+        r'(<item\s+name="windowSplashScreenAnimatedIcon"\s*>)@drawable/[^<]+(</item>)',
+        r'\1@drawable/newstally_splash_logo\2',
+        theme_text,
+        count=1,
+    )
+    if theme_count != 1 and "@drawable/newstally_splash_logo" not in theme_text:
+        raise SystemExit(f"Could not locate windowSplashScreenAnimatedIcon in {theme_path}.")
     if "@drawable/newstally_splash_logo" not in theme_text:
-        raise SystemExit("Could not locate windowSplashScreenAnimatedIcon in themes.xml.")
-if "@drawable/newstally_splash_logo" not in theme_text:
-    raise SystemExit("Splash theme does not reference the full NewsTally wordmark.")
-themes.write_text(theme_text, encoding="utf-8")
+        raise SystemExit(f"Splash theme does not reference the full NewsTally wordmark: {theme_path}")
+    theme_path.write_text(theme_text, encoding="utf-8")
 
 # FCM displays background data-only messages through the app service. Keep the
 # default metadata as a fallback as well, so the status-bar icon never falls
@@ -175,6 +180,6 @@ if "isArticleAlert: Boolean" not in service_text or ".bigText(title)" not in ser
 notification.write_text(service_text, encoding="utf-8")
 
 # Validate the three edited Android XML resources are well-formed.
-for path in (manifest, themes, splash_drawable):
+for path in (manifest, *theme_files, splash_drawable):
     ET.parse(path)
-print(f"Validated full wordmark splash asset ({width}x{height}), Firebase fallback icon, and expanded full-headline notification.")
+print(f"Validated full wordmark splash asset ({width}x{height}) in light and dark themes, Firebase fallback icon, and expanded full-headline notification.")
