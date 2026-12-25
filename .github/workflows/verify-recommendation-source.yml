@@ -1,0 +1,105 @@
+name: Verify NewsTally recommendation source (no release)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".verify-recommendation-trigger"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private source feature branch to verify
+        required: true
+        default: feature/personalized-recommendations-20261225
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-recommendation-verification
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'recommendations:verify') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out public builder control files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve private source branch
+        id: refs
+        shell: bash
+        env:
+          INPUT_SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            SOURCE_REF="${INPUT_SOURCE_REF}"
+          else
+            SOURCE_REF="$(sed -n 's/^source_ref=//p' .verify-recommendation-trigger | head -n1)"
+          fi
+          [[ "$SOURCE_REF" =~ ^feature/[A-Za-z0-9._/-]+$ ]] || { echo "::error::Expected a feature/* source ref"; exit 1; }
+          echo "source_ref=$SOURCE_REF" >> "$GITHUB_OUTPUT"
+
+      - name: Check out private source via public runner
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ steps.refs.outputs.source_ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then echo "::error::SOURCE_REPO_TOKEN missing"; exit 1; fi
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-recommendation-verify"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone             --branch "$SOURCE_REF" --single-branch             https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
+
+      - name: Set up Java and Gradle
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify Worker source and migration
+        run: |
+          set -euo pipefail
+          node --check "$SOURCE_DIR/workers/newstally-api/worker.js"
+          node --check "$SOURCE_DIR/workers/newstally-api/recommendations.js"
+          python3 - "$SOURCE_DIR/workers/newstally-api/migrations/0009_personalized_recommendations.sql" <<'PY'
+          import sqlite3, sys
+          conn = sqlite3.connect(":memory:")
+          conn.executescript(open(sys.argv[1], encoding="utf-8").read())
+          names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+          expected = {"nt_recommendation_state", "nt_recommendation_interests", "nt_recommendation_events", "nt_recommendation_feedback"}
+          assert expected <= names, "Recommendation migration incomplete: " + repr(expected - names)
+          print("D1 migration syntax verified.")
+          PY
+          grep -q 'TRENDING_CACHE' "$SOURCE_DIR/workers/newstally-api/wrangler.jsonc"
+
+      - name: Run Android unit tests and Kotlin compile
+        working-directory: ${{ env.SOURCE_DIR }}/native-android
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:compileDebugKotlin
+
+      - name: Report verification status
+        if: always()
+        run: |
+          {
+            echo "### NewsTally recommendation verification"
+            echo "- Source branch: ${{ steps.refs.outputs.source_ref }}"
+            echo "- This workflow performs tests/compile only; it does not build, sign or publish an APK."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove private source checkout
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-recommendation-verify"
