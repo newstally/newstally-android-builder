@@ -143,7 +143,10 @@ function parseFeed(xml, baseUrl) {
       const href = linkMatch && linkMatch[1].match(/\bhref=["']([^"']+)["']/i);
       rawLink = href ? href[1] : "";
     }
-    const link = safeHttpsUrl(new URL(rawLink, baseUrl).toString());
+    let link = null;
+    if (rawLink) {
+      try { link = safeHttpsUrl(new URL(rawLink, baseUrl).toString()); } catch (_) { link = null; }
+    }
     const summary = tagValue(block, "description") || tagValue(block, "summary") || tagValue(block, "content");
     const dateText = tagValue(block, "pubDate") || tagValue(block, "published") || tagValue(block, "updated") || tagValue(block, "dc:date");
     const publishedAt = Date.parse(dateText);
