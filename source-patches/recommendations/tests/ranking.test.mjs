@@ -54,7 +54,7 @@ const regularForYou = forYou.filter((entry) => !entry.item.isBreaking);
 assert.equal(regularForYou[0].item.category, "Cricket", "For You must prioritise explicit cricket interest after protected breaking news");
 const regularNtQuick = ntQuick.filter((entry) => !entry.item.isBreaking);
 assert.equal(regularNtQuick[0].item.category, "Technology", "NTquick must use its own technology profile after protected breaking news");
-assert.notEqual(forYou[0].item.id, ntQuick[0].item.id, "The two surfaces must be able to rank differently");
+assert.notEqual(regularForYou[0].item.id, regularNtQuick[0].item.id, "The two surfaces must be able to rank differently after protected breaking news");
 
 const bcciProfile = [
   { interest_type: "entity", interest_key: "bcci", score: 100, is_explicit: 1, last_event_ms: now },
