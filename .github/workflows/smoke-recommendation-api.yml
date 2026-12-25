@@ -1,0 +1,48 @@
+name: Smoke test NewsTally recommendation API
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".smoke-recommendation-trigger"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'recommendations:smoke') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify authenticated For You endpoint rejects anonymous access
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="https://newstally-api.newstallyofficial.workers.dev/recommendations/feed?surface=FOR_YOU"
+          STATUS="$(curl -sS --max-time 20 -o "$RUNNER_TEMP/recommendations-feed.json" -w '%{http_code}' "$URL")"
+          cat "$RUNNER_TEMP/recommendations-feed.json"
+          test "$STATUS" = "401"
+          grep -q '"error":"authentication required"' "$RUNNER_TEMP/recommendations-feed.json"
+          echo "For You route is live and Firebase authentication is enforced."
+
+      - name: Verify authenticated NTquick endpoint rejects anonymous access
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="https://newstally-api.newstallyofficial.workers.dev/recommendations/feed?surface=NTQUICK"
+          STATUS="$(curl -sS --max-time 20 -o "$RUNNER_TEMP/ntquick-feed.json" -w '%{http_code}' "$URL")"
+          cat "$RUNNER_TEMP/ntquick-feed.json"
+          test "$STATUS" = "401"
+          grep -q '"error":"authentication required"' "$RUNNER_TEMP/ntquick-feed.json"
+          echo "NTquick route is live and Firebase authentication is enforced."
+
+      - name: Verify CORS permits Authorization header
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sS -i --max-time 20 -X OPTIONS             -H "Origin: https://newstally.in"             -H "Access-Control-Request-Method: GET"             -H "Access-Control-Request-Headers: authorization"             "https://newstally-api.newstallyofficial.workers.dev/recommendations/feed"             > "$RUNNER_TEMP/recommendations-cors.txt"
+          grep -qi '^access-control-allow-headers:.*Authorization' "$RUNNER_TEMP/recommendations-cors.txt"
+          echo "Recommendation CORS Authorization preflight verified."
