@@ -1,0 +1,199 @@
+name: Apply and verify NewsTally India AI Newsroom
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".apply-india-newsroom-trigger-v1"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private NewsTally source branch to start from
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-india-newsroom-source-sync
+  cancel-in-progress: false
+
+jobs:
+  verify-and-sync-private-main:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve private source reference
+        id: refs
+        shell: bash
+        env:
+          INPUT_SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            SOURCE_REF="${INPUT_SOURCE_REF}"
+          else
+            SOURCE_REF="main"
+          fi
+          [[ "$SOURCE_REF" =~ ^(main|feature/[A-Za-z0-9._/-]+)$ ]] || { echo "::error::Use main or a feature/* branch."; exit 1; }
+          echo "source_ref=$SOURCE_REF" >> "$GITHUB_OUTPUT"
+
+      - name: Check out private NewsTally source through the public runner
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ steps.refs.outputs.source_ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
+            echo "::error::SOURCE_REPO_TOKEN is missing from the public builder repository."
+            exit 1
+          fi
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-source"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone \
+            --branch "$SOURCE_REF" --single-branch \
+            https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
+          echo "SOURCE_BASE_SHA=$(git -C "$SOURCE_DIR" rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "Checked out private source ref $SOURCE_REF at $(git -C "$SOURCE_DIR" rev-parse HEAD)."
+
+      - name: Apply staged India Newsroom changes
+        run: |
+          set -euo pipefail
+          python -m py_compile source-patches/india-newsroom/scripts/apply_india_newsroom.py
+          python source-patches/india-newsroom/scripts/apply_india_newsroom.py "$SOURCE_DIR" "$GITHUB_WORKSPACE"
+
+      - name: Verify Worker JavaScript and frontend module wiring
+        run: |
+          set -euo pipefail
+          node --check "$SOURCE_DIR/workers/newstally-universal-crawler/worker.js"
+          node --check "$SOURCE_DIR/workers/newstally-universal-crawler/india-newsroom.js"
+          grep -q 'runIndiaNewsroomTick(env)' "$SOURCE_DIR/workers/newstally-universal-crawler/worker.js"
+          grep -q 'startsWith("/api/newsroom/")' "$SOURCE_DIR/workers/newstally-universal-crawler/worker.js"
+          grep -q "id:'india-newsroom'" "$SOURCE_DIR/src/admin/ManagerPage.jsx"
+          grep -q "fetch(API + '/api/newsroom' + path" "$SOURCE_DIR/src/admin/IndiaNewsroom.jsx"
+
+      - name: Validate complete D1 migration chain in SQLite
+        run: |
+          set -euo pipefail
+          python - "$SOURCE_DIR" <<'PY'
+          import pathlib, sqlite3, sys
+          root = pathlib.Path(sys.argv[1])
+          base = root / "workers/newstally-universal-crawler/migrations"
+          conn = sqlite3.connect(":memory:")
+          conn.executescript((base / "0001_knowledge.sql").read_text(encoding="utf-8"))
+          conn.executescript((base / "0002_web_search.sql").read_text(encoding="utf-8"))
+          conn.executescript((base / "0003_india_newsroom.sql").read_text(encoding="utf-8"))
+          jurisdictions = conn.execute(
+              "SELECT slug,name,region,jurisdiction_type FROM nt_newsroom_jurisdictions"
+          ).fetchall()
+          assert len(jurisdictions) == 36, f"Expected 36 jurisdictions, got {len(jurisdictions)}"
+          regions = {row[2] for row in jurisdictions}
+          expected = {"North", "East", "Central", "West", "South", "Northeast"}
+          assert regions == expected, f"Incorrect regional coverage: {regions}"
+          states = sum(row[3] == "state" for row in jurisdictions)
+          uts = sum(row[3] == "union_territory" for row in jurisdictions)
+          assert (states, uts) == (28, 8), f"Expected 28 states + 8 UTs, got {states} + {uts}"
+          candidates = conn.execute(
+              "SELECT COUNT(*) FROM nt_knowledge_sources WHERE source_type='newsroom_candidate' AND enabled=0 AND permission_status='review_required'"
+          ).fetchone()[0]
+          assert candidates >= 36, f"Government portal candidates missing or accidentally enabled: {candidates}"
+          approved = conn.execute(
+              "SELECT COUNT(*) FROM nt_knowledge_sources WHERE source_type='newsroom_rss' AND enabled=1"
+          ).fetchone()[0]
+          assert approved == 0, "Migration must not enable any new third-party source automatically."
+          required_tables = {
+              "nt_newsroom_jurisdictions", "nt_newsroom_story_groups",
+              "nt_newsroom_story_evidence", "nt_newsroom_drafts",
+              "nt_newsroom_daily_usage"
+          }
+          present = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+          assert required_tables <= present, f"Missing tables: {required_tables - present}"
+          cols = {r[1] for r in conn.execute("PRAGMA table_info(nt_knowledge_sources)")}
+          assert {"region","jurisdiction_slug","source_role","permission_status","permission_code","permission_note","discovery_status"} <= cols
+          print(f"Verified migrations: {states} States + {uts} UTs across {len(regions)} desks; {candidates} disabled government portal candidates; no auto-enabled feeds.")
+          PY
+
+      - name: Install locked website dependencies
+        working-directory: ${{ env.SOURCE_DIR }}
+        run: npm ci --no-audit --no-fund
+
+      - name: Run complete NewsTally test suite
+        working-directory: ${{ env.SOURCE_DIR }}
+        run: npm test -- --reporter=dot
+
+      - name: Build NewsTally production bundle without deploying
+        working-directory: ${{ env.SOURCE_DIR }}
+        env:
+          VITE_NEWS_API_URL: https://newstally-api.newstallyofficial.workers.dev
+          VITE_LIVE_NEWS_API_URL: https://newstally-live-news.newstallyofficial.workers.dev
+          VITE_EDUCATION_API_URL: https://newstally-education.newstallyofficial.workers.dev
+          VITE_IPL_API_URL: https://newstally-ipl-api.newstallyofficial.workers.dev
+          VITE_NEWS_KNOWLEDGE_API_URL: https://newstally-universal-crawler.newstallyofficial.workers.dev
+        run: npm run build
+
+      - name: Review private source diff
+        run: |
+          set -euo pipefail
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" status --short
+          git -C "$SOURCE_DIR" diff --stat
+          git -C "$SOURCE_DIR" add \
+            workers/newstally-universal-crawler/worker.js \
+            workers/newstally-universal-crawler/india-newsroom.js \
+            workers/newstally-universal-crawler/migrations/0003_india_newsroom.sql \
+            src/admin/IndiaNewsroom.jsx \
+            src/admin/ManagerPage.jsx
+          git -C "$SOURCE_DIR" diff --cached --check
+          git -C "$SOURCE_DIR" diff --cached --stat
+
+      - name: Sync verified implementation to private main (fast-forward only)
+        run: |
+          set -euo pipefail
+          if git -C "$SOURCE_DIR" diff --cached --quiet; then
+            echo "::error::No staged Newsroom changes were produced."
+            exit 1
+          fi
+          git -C "$SOURCE_DIR" commit -m "feat(newsroom): add India-wide AI regional news desks"
+          # A normal fast-forward push is deliberate. If main moved during tests,
+          # Git rejects the push; the workflow never force-pushes or overwrites it.
+          git -C "$SOURCE_DIR" push origin HEAD:refs/heads/main
+          echo "PRIVATE_MAIN_COMMIT=$(git -C "$SOURCE_DIR" rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Report source sync status
+        if: always()
+        run: |
+          {
+            echo "### India AI Newsroom verification"
+            echo "- Private base ref: ${{ steps.refs.outputs.source_ref }}"
+            echo "- Base commit: $SOURCE_BASE_SHA"
+            echo "- Private main commit: ${PRIVATE_MAIN_COMMIT:-not-synced}"
+            echo "- D1 migration chain and 36-jurisdiction checks completed before sync."
+            echo "- Website test/build executed; no Netlify deploy, Cloudflare migration/deploy or APK release was run."
+            echo "- Collector defaults: 20 approved RSS feed fetches/day, 5 recent metadata items/feed, 6-hour minimum source interval."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove private source checkout
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-source"
