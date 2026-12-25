@@ -45,6 +45,13 @@ jobs:
           }
           const top = await get("/feed/discovery?section=top50&limit=10");
           if (top.items.length < 5) throw new Error("Top 50 returned only " + top.items.length + " stories");
+          if (top.nextCursor) {
+            const pageTwo = await get("/feed/discovery?section=top50&limit=10&cursor=" + encodeURIComponent(top.nextCursor));
+            const firstIds = new Set(top.items.map(item => String(item.id)));
+            const overlap = pageTwo.items.filter(item => firstIds.has(String(item.id)));
+            if (overlap.length) throw new Error("Top 50 cursor pagination repeated " + overlap.length + " first-page stories");
+            console.log("Top 50 cursor pagination: no overlap across first two pages");
+          }
           const trending = await get("/feed/discovery?section=trending&limit=5");
           if (!trending.items.length) throw new Error("Trending discovery feed is empty");
           const editor = await get("/feed/discovery?section=editors-choice&limit=5");
