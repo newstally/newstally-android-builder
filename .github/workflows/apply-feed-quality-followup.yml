@@ -62,7 +62,7 @@ jobs:
             TARGET_BRANCH="${INPUT_TARGET_BRANCH}"
           else
             SOURCE_REF="$(sed -n 's/^source_ref=//p' .apply-feed-quality-followup | head -n1)"
-          TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .apply-feed-quality-followup | head -n1)"
+            TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .apply-feed-quality-followup | head -n1)"
           fi
           [[ "$SOURCE_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::Invalid source_ref"; exit 1; }
           [[ "$TARGET_BRANCH" =~ ^feature/[A-Za-z0-9._/-]+$ ]] || { echo "::error::Target must be a feature/* branch"; exit 1; }
