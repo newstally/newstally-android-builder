@@ -73,43 +73,21 @@ new = """    private fun mergeSeenArticleIds(seenRaw: String, legacyReadRaw: Str
     }"""
 once(old, new, "upgrade legacy read IDs into ordered seen history")
 
-old = """    suspend fun markRead(context: Context, article: NewsArticle) {
-        context.nativeSettings.edit { prefs ->
-            val ids = prefs[readKey].orEmpty().split("\\\\n").filter { it.isNotBlank() }
-            prefs[readKey] = (listOf(article.id) + ids.filterNot { it == article.id }).take(100).joinToString("\\\\n")
-            val items = readArticles(prefs[readPayloadsKey].orEmpty()).toMutableList()
-            items.removeAll { it.id == article.id }
-            items.add(0, article)
-            prefs[readPayloadsKey] = toJsonArray(items.take(100)).toString()
-            val seen = (prefs[seenArticleIdsKey] ?: emptySet()).toMutableSet()
-            seen.remove(article.id)
-            seen.add(article.id)
-            prefs[seenArticleIdsKey] = seen.toList().takeLast(500).toSet()
-        }
-    }
+import re
 
-    suspend fun markRead(context: Context, articleId: String) {
+pattern = re.compile(
+    r"    suspend fun markRead\\(context: Context, article: NewsArticle\\) \\{.*?    suspend fun removeSaved\\(",
+    re.DOTALL,
+)
+replacement = """    suspend fun markRead(context: Context, article: NewsArticle) {
         context.nativeSettings.edit { prefs ->
-            val old = prefs[readKey].orEmpty().split("\\\\n").filter { it.isNotBlank() }
-            prefs[readKey] = (listOf(articleId) + old.filterNot { it == articleId }).take(100).joinToString("\\\\n")
-            val seen = (prefs[seenArticleIdsKey] ?: emptySet()).toMutableSet()
-            seen.remove(articleId)
-            seen.add(articleId)
-            prefs[seenArticleIdsKey] = seen.toList().takeLast(500).toSet()
-        }
-    }"""
-new = """    suspend fun markRead(context: Context, article: NewsArticle) {
-        context.nativeSettings.edit { prefs ->
-            val ids = prefs[readKey].orEmpty().split("\\\\n").filter { it.isNotBlank() }
-            prefs[readKey] = (listOf(article.id) + ids.filterNot { it == article.id }).take(100).joinToString("\\\\n")
+            val ids = prefs[readKey].orEmpty().split("\\n").filter { it.isNotBlank() }
+            prefs[readKey] = (listOf(article.id) + ids.filterNot { it == article.id }).take(100).joinToString("\\n")
             val items = readArticles(prefs[readPayloadsKey].orEmpty()).toMutableList()
             items.removeAll { it.id == article.id }
             items.add(0, article)
             prefs[readPayloadsKey] = toJsonArray(items.take(100)).toString()
-            val seen = mergeSeenArticleIds(
-                prefs[seenArticleIdsKey].orEmpty(),
-                prefs[readKey].orEmpty(),
-            ).toMutableList()
+            val seen = mergeSeenArticleIds(prefs[seenArticleIdsKey].orEmpty(), prefs[readKey].orEmpty()).toMutableList()
             seen.remove(article.id)
             seen.add(article.id)
             writeSeenArticleIds(prefs, seen)
@@ -120,18 +98,21 @@ new = """    suspend fun markRead(context: Context, article: NewsArticle) {
         context.nativeSettings.edit { prefs ->
             val id = articleId.trim().take(180)
             if (id.isBlank()) return@edit
-            val old = prefs[readKey].orEmpty().split("\\\\n").filter { it.isNotBlank() }
-            prefs[readKey] = (listOf(id) + old.filterNot { it == id }).take(100).joinToString("\\\\n")
-            val seen = mergeSeenArticleIds(
-                prefs[seenArticleIdsKey].orEmpty(),
-                prefs[readKey].orEmpty(),
-            ).toMutableList()
+            val old = prefs[readKey].orEmpty().split("\\n").filter { it.isNotBlank() }
+            prefs[readKey] = (listOf(id) + old.filterNot { it == id }).take(100).joinToString("\\n")
+            val seen = mergeSeenArticleIds(prefs[seenArticleIdsKey].orEmpty(), prefs[readKey].orEmpty()).toMutableList()
             seen.remove(id)
             seen.add(id)
             writeSeenArticleIds(prefs, seen)
         }
-    }"""
-once(old, new, "write ordered JSON seen history from both markRead overloads")
+    }
+
+    suspend fun removeSaved("""
+matches = list(pattern.finditer(text))
+if len(matches) != 1:
+    raise RuntimeError("markRead method block: expected one match, found " + str(len(matches)))
+text = pattern.sub(lambda match: replacement, text, count=1)
+
 
 path.write_text(text, encoding="utf-8")
 print("Migrated legacy read_history_ids into ordered seen_article_ids and fixed string preference writes.")
