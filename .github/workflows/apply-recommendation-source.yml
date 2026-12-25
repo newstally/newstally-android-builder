@@ -12,6 +12,7 @@ on:
       - ".apply-recommendation-trigger-v5"
       - ".apply-recommendation-trigger-v6"
       - ".apply-recommendation-trigger-v7"
+      - ".apply-recommendation-trigger-v8"
   workflow_dispatch:
     inputs:
       source_ref:
@@ -60,8 +61,8 @@ jobs:
             SOURCE_REF="${INPUT_SOURCE_REF}"
             TARGET_BRANCH="${INPUT_TARGET_BRANCH}"
           else
-            SOURCE_REF="$(sed -n 's/^source_ref=//p' .apply-recommendation-trigger-v7 | head -n1)"
-            TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .apply-recommendation-trigger-v7 | head -n1)"
+            SOURCE_REF="$(sed -n 's/^source_ref=//p' .apply-recommendation-trigger-v8 | head -n1)"
+            TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .apply-recommendation-trigger-v8 | head -n1)"
           fi
           [[ "$SOURCE_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::Invalid source_ref"; exit 1; }
           [[ "$TARGET_BRANCH" =~ ^feature/[A-Za-z0-9._/-]+$ ]] || { echo "::error::Target must be a feature/* branch"; exit 1; }
@@ -98,7 +99,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m py_compile source-patches/recommendations/scripts/apply_recommendation_engine.py
-          python source-patches/recommendations/scripts/apply_search_pagination.py             "$SOURCE_DIR" "$GITHUB_WORKSPACE"
+          python source-patches/recommendations/scripts/apply_search_pagination_v2.py             "$SOURCE_DIR" "$GITHUB_WORKSPACE"
 
       - name: Validate Worker JavaScript and D1 migration
         run: |
