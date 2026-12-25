@@ -8,6 +8,7 @@ on:
       - ".verify-recommendation-trigger"
       - ".verify-recommendation-trigger-v2"
       - ".verify-recommendation-trigger-v3"
+      - ".verify-recommendation-trigger-v4"
   workflow_dispatch:
     inputs:
       source_ref:
@@ -44,7 +45,7 @@ jobs:
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
             SOURCE_REF="${INPUT_SOURCE_REF}"
           else
-            SOURCE_REF="$(sed -n 's/^source_ref=//p' .verify-recommendation-trigger-v3 | head -n1)"
+            SOURCE_REF="$(sed -n 's/^source_ref=//p' .verify-recommendation-trigger-v4 | head -n1)"
           fi
           [[ "$SOURCE_REF" =~ ^feature/[A-Za-z0-9._/-]+$ ]] || { echo "::error::Expected a feature/* source ref"; exit 1; }
           echo "source_ref=$SOURCE_REF" >> "$GITHUB_OUTPUT"
@@ -91,6 +92,11 @@ jobs:
           print("D1 migration syntax, entity signal and explicit preference columns verified.")
           PY
           grep -q 'TRENDING_CACHE' "$SOURCE_DIR/workers/newstally-api/wrangler.jsonc"
+
+      - name: Run deterministic recommendation ranking tests
+        run: |
+          set -euo pipefail
+          node source-patches/recommendations/tests/ranking.test.mjs
 
       - name: Run Android unit tests and Kotlin compile
         working-directory: ${{ runner.temp }}/newstally-recommendation-verify/native-android
