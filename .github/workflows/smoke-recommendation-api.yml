@@ -9,6 +9,7 @@ on:
       - ".smoke-recommendation-trigger-v2"
       - ".smoke-recommendation-trigger-v3"
       - ".smoke-recommendation-trigger-v5"
+      - ".smoke-recommendation-trigger-v6"
   workflow_dispatch:
 
 permissions:
