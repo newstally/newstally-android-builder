@@ -114,8 +114,8 @@ async function handleBalancedHomeFeed"""
 const HOME_FEED_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 
 function discoveryTokens(value) {
-  const stop = new Set(("about after again also among and any are because been before being both but can could did does doing down each few for from had has having here how into its itself just more most news latest update says said report reports india indian world today live the a an is in on to of as at by it we us do its new their his her no per via may might be if pm am day days year years according officials sources").split(/\\\\s+/));
-  return [...new Set((String(value || "").toLowerCase().match(/[\\\\p{L}\\\\p{N}]{3,}/gu) || []).filter(word => !stop.has(word)))];
+  const stop = new Set(("about after again also among and any are because been before being both but can could did does doing down each few for from had has having here how into its itself just more most news latest update says said report reports india indian world today live the a an is in on to of as at by it we us do its new their his her no per via may might be if pm am day days year years according officials sources").split(/\\s+/));
+  return [...new Set((String(value || "").toLowerCase().match(/[\\p{L}\\p{N}]{3,}/gu) || []).filter(word => !stop.has(word)))];
 }
 
 async function handleDiscoveryFeed(env, url) {
@@ -125,7 +125,7 @@ async function handleDiscoveryFeed(env, url) {
   }
   const limit = boundedLimit(url.searchParams.get("limit"), section === "top50" ? 50 : 10, section === "top50" ? 50 : 20);
   const cursorRaw = url.searchParams.get("cursor") || "";
-  const offsetMatch = cursorRaw.match(/^offset:(\\\\d+)$/);
+  const offsetMatch = cursorRaw.match(/^offset:(\\d+)$/);
   const offset = offsetMatch ? boundedOffset(offsetMatch[1], 180) : 0;
   const now = Date.now();
   const since = now - HOME_FEED_LOOKBACK_MS;
@@ -160,7 +160,7 @@ async function handleDiscoveryFeed(env, url) {
   const titleSeen = new Set();
   const accepted = [];
   for (const row of rows) {
-    const titleKey = String(row.title).toLowerCase().replace(/[^\\\\p{L}\\\\p{N}]+/gu, " ").trim();
+    const titleKey = String(row.title).toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
     if (!titleKey || titleSeen.has(titleKey)) continue;
     const published = Number(row.published_at_ms || row.saved_at_ms || 0);
     if (!published || published > now + 5 * 60 * 1000) continue;
@@ -259,6 +259,10 @@ CREATE TABLE IF NOT EXISTS nt_recommendation_seen (
 
 CREATE INDEX IF NOT EXISTS idx_nt_recommendation_seen_user_recent
   ON nt_recommendation_seen(user_id, last_seen_ms DESC);
+
+CREATE INDEX IF NOT EXISTS idx_articles_editorial_choices
+  ON articles(published_at_ms DESC, saved_at_ms DESC)
+  WHERE why_it_matters IS NOT NULL AND TRIM(why_it_matters) <> '';
 """)
 
 def patch_settings():
@@ -297,8 +301,8 @@ def patch_settings():
 
     suspend fun markRead(context: Context, articleId: String) {
         context.nativeSettings.edit { prefs ->
-            val old = prefs[readKey].orEmpty().split("\\\\n").filter { it.isNotBlank() }
-            prefs[readKey] = (listOf(articleId) + old.filterNot { it == articleId }).take(100).joinToString("\\\\n")
+            val old = prefs[readKey].orEmpty().split("\\n").filter { it.isNotBlank() }
+            prefs[readKey] = (listOf(articleId) + old.filterNot { it == articleId }).take(100).joinToString("\\n")
         }
     }"""
     new = """            prefs[readPayloadsKey] = toJsonArray(items.take(100)).toString()
@@ -311,8 +315,8 @@ def patch_settings():
 
     suspend fun markRead(context: Context, articleId: String) {
         context.nativeSettings.edit { prefs ->
-            val old = prefs[readKey].orEmpty().split("\\\\n").filter { it.isNotBlank() }
-            prefs[readKey] = (listOf(articleId) + old.filterNot { it == articleId }).take(100).joinToString("\\\\n")
+            val old = prefs[readKey].orEmpty().split("\\n").filter { it.isNotBlank() }
+            prefs[readKey] = (listOf(articleId) + old.filterNot { it == articleId }).take(100).joinToString("\\n")
             val seen = (prefs[seenArticleIdsKey] ?: emptySet()).toMutableSet()
             seen.remove(articleId)
             seen.add(articleId)
@@ -574,8 +578,10 @@ def patch_collections():
             savedArticleIds = NativeSettingsStore.savedArticleIds(context)
         } catch (exception: Exception) {"""
     new = """        try {
+            val currentSeen = NativeSettingsStore.seenArticleIds(context)
+            seenArticleIds = currentSeen
             val cached = if (apiCategory.equals("All", true)) repository.cachedShortFeed() else null
-            val cachedItems = cached?.articles.orEmpty().filterNot { it.id in seenArticleIds }
+            val cachedItems = cached?.articles.orEmpty().filterNot { it.id in currentSeen }
             if (cachedItems.isNotEmpty()) {
                 stories = cachedItems.distinctBy { it.id }
                 nextCursor = cached?.nextCursor
@@ -593,7 +599,7 @@ def patch_collections():
     # Category NTquick tabs also suppress locally seen cards.
     t = once(t,
         '            stories = (stories + fresh).distinctBy { it.id }.take(120)',
-        '            stories = (stories + fresh).filterNot { it.id in seenArticleIds }.distinctBy { it.id }.take(120)',
+        '            stories = (stories + fresh.filterNot { it.id in seenArticleIds }).distinctBy { it.id }.take(120)',
         "filter read articles from all NTquick categories")
     # Collections pages now use the ranked discovery service and read-state filtering.
     old = """    var stories by remember { mutableStateOf(emptyList<NewsArticle>()) }
