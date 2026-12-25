@@ -455,8 +455,8 @@ def patch_home():
     rel = "native-android/app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
     t = read(rel)
     t = once(t,
-        '    var trendingArticles by remember { mutableStateOf(emptyList<NewsArticle>()) }\n',
-        '    var trendingArticles by remember { mutableStateOf(emptyList<NewsArticle>()) }\n    var discoveryTop50 by remember { mutableStateOf(emptyList<NewsArticle>()) }\n    var editorChoices by remember { mutableStateOf(emptyList<NewsArticle>()) }\n    var seenArticleIds by remember { mutableStateOf(emptySet<String>()) }\n',
+        '    var selectedDaybookDate by remember { mutableStateOf("") }\n    var trendingArticles by remember { mutableStateOf(emptyList<NewsArticle>()) }\n    var readerPreferences by remember { mutableStateOf(NativeReaderPreferences()) }\n',
+        '    var selectedDaybookDate by remember { mutableStateOf("") }\n    var trendingArticles by remember { mutableStateOf(emptyList<NewsArticle>()) }\n    var discoveryTop50 by remember { mutableStateOf(emptyList<NewsArticle>()) }\n    var editorChoices by remember { mutableStateOf(emptyList<NewsArticle>()) }\n    var seenArticleIds by remember { mutableStateOf(emptySet<String>()) }\n    var readerPreferences by remember { mutableStateOf(NativeReaderPreferences()) }\n',
         "home discovery section state")
     t = once(t,
         '    LaunchedEffect(Unit) {\n        NativeSettingsStore.forYouSignalsChanges(appContext).collect { forYouSignals = it }\n    }\n',
@@ -479,7 +479,8 @@ def patch_home():
             else runCatching { repository.discoveryFeed("trending", 10).articles }.getOrDefault(emptyList())
         val top50 = runCatching { repository.discoveryFeed("top50", 50).articles }.getOrDefault(emptyList())
         discoveryTop50 = top50.distinctBy { it.id }.take(50)
-        editorChoices = top50.filter { it.whyItMatters.isNotBlank() }.distinctBy { it.id }.take(5)
+        val editorialPicks = runCatching { repository.discoveryFeed("editors-choice", 5).articles }.getOrDefault(emptyList())
+        editorChoices = editorialPicks.filter { it.whyItMatters.isNotBlank() }.distinctBy { it.id }.take(5)
     }"""
     t = once(t, old, new, "load live trending and editorial discovery sections")
     anchor = """    fun updateReaderPreferences(next: NativeReaderPreferences) {"""
