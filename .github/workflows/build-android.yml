@@ -602,6 +602,7 @@ jobs:
           PUSH_MANAGER="app/src/main/java/in/newstally/app/notifications/NativePushManager.kt"
           PUSH_DESTINATION="app/src/main/java/in/newstally/app/notifications/NewsTallyNotificationDestination.kt"
           PUSH_DESTINATION_TESTS="app/src/test/java/in/newstally/app/notifications/NewsTallyNotificationDestinationTest.kt"
+          MANIFEST="app/src/main/AndroidManifest.xml"
           APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
           DAYBOOK="app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt"
           SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
