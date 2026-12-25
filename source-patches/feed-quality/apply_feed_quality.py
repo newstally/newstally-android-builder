@@ -101,181 +101,20 @@ def patch_recommendations():
 
   for (const surface of ['FOR_YOU', 'NTQUICK']) {"""
     t = once(t, old, new, "write shared seen ids from real read/impression signals")
-    const cleanupOld = `  await env.DB.prepare(
+    cleanup_old = """  await env.DB.prepare(
     'DELETE FROM nt_recommendation_events WHERE event_id IN (' +
     'SELECT event_id FROM nt_recommendation_events WHERE created_at_ms < ? ORDER BY created_at_ms ASC LIMIT 500' +
     ')'
-  ).bind(cutoff).run();`;
-  const cleanupNew = `  await env.DB.batch([
+  ).bind(cutoff).run();"""
+    cleanup_new = """  await env.DB.batch([
     env.DB.prepare(
       'DELETE FROM nt_recommendation_events WHERE event_id IN (' +
       'SELECT event_id FROM nt_recommendation_events WHERE created_at_ms < ? ORDER BY created_at_ms ASC LIMIT 500' +
       ')'
     ).bind(cutoff),
     env.DB.prepare('DELETE FROM nt_recommendation_seen WHERE last_seen_ms < ?').bind(Date.now() - 30 * 24 * 60 * 60 * 1000),
-  ]);`;
-  t = once(t, cleanupOld, cleanupNew, "bounded seen-history retention cleanup");
-  write(rel, t)
-
-def patch_worker():
-    rel = "workers/newstally-api/worker.js"
-    t = read(rel)
-    anchor = """const HOME_FEED_CATEGORY_LIMIT = 2;
-const HOME_FEED_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
-
-async function handleBalancedHomeFeed"""
-    insert = """const HOME_FEED_CATEGORY_LIMIT = 2;
-const HOME_FEED_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
-
-function discoveryTokens(value) {
-  const stop = new Set(("about after again also among and any are because been before being both but can could did does doing down each few for from had has having here how into its itself just more most news latest update says said report reports india indian world today live the a an is in on to of as at by it we us do its new their his her no per via may might be if pm am day days year years according officials sources").split(/\\s+/));
-  return [...new Set((String(value || "").toLowerCase().match(/[\\p{L}\\p{N}]{3,}/gu) || []).filter(word => !stop.has(word)))];
-}
-
-async function handleDiscoveryFeed(env, url) {
-  const section = String(url.searchParams.get("section") || "top50").toLowerCase();
-  if (!["top50", "trending", "editors-choice"].includes(section)) {
-    return json({ error: "invalid discovery section" }, 400);
-  }
-  const limit = boundedLimit(url.searchParams.get("limit"), section === "top50" ? 50 : 10, section === "top50" ? 50 : 20);
-  const cursorRaw = url.searchParams.get("cursor") || "";
-  const offsetMatch = cursorRaw.match(/^offset:(\\d+)$/);
-  const offset = offsetMatch ? boundedOffset(offsetMatch[1], 180) : 0;
-  const now = Date.now();
-  const since = now - HOME_FEED_LOOKBACK_MS;
-
-  // Small indexed category slices build a shared India-wide discovery pool.
-  // There is no account, city or device input in this route.
-  const batch = await env.DB.batch(HOME_FEED_CATEGORIES.map(category => env.DB.prepare(
-    "SELECT * FROM articles INDEXED BY idx_articles_category_published_feed_cursor " +
-    "WHERE COALESCE(published_at_ms, saved_at_ms) >= ? AND COALESCE(published_at_ms, saved_at_ms) <= ? " +
-    "AND title IS NOT NULL AND TRIM(title) <> '' AND LOWER(category) = LOWER(?) " +
-    "ORDER BY COALESCE(published_at_ms, saved_at_ms) DESC, collection ASC, fid ASC LIMIT ?"
-  ).bind(since, now + 5 * 60 * 1000, category, 12)));
-
-  const merged = new Map();
-  for (const result of batch) {
-    for (const row of result?.results || []) {
-      if (!row?.fid || !row?.collection || !String(row.title || "").trim()) continue;
-      const id = row.collection === "ddnews" ? "dd_" + row.fid : row.fid;
-      if (!merged.has(id)) merged.set(id, row);
-    }
-  }
-
-  // Use the partial index to find real editor-labelled stories without scanning
-  // unrelated article rows or limiting the pick to the newest few in a category.
-  if (section === "editors-choice") {
-    const editorial = await env.DB.prepare(
-      "SELECT * FROM articles INDEXED BY idx_articles_editorial_choices " +
-      "WHERE published_at_ms >= ? AND published_at_ms <= ? " +
-      "AND title IS NOT NULL AND TRIM(title) <> '' " +
-      "AND why_it_matters IS NOT NULL AND TRIM(why_it_matters) <> '' " +
-      "ORDER BY published_at_ms DESC, saved_at_ms DESC LIMIT 20"
-    ).bind(since, now + 5 * 60 * 1000).all();
-    for (const row of editorial.results || []) {
-      if (!row?.fid || !row?.collection) continue;
-      const id = row.collection === "ddnews" ? "dd_" + row.fid : row.fid;
-      merged.set(id, row);
-    }
-  }
-
-  const rows = [...merged.values()];
-  const tokenFrequency = new Map();
-  for (const row of rows) {
-    for (const token of discoveryTokens(row.title)) {
-      tokenFrequency.set(token, (tokenFrequency.get(token) || 0) + 1);
-    }
-  }
-
-  const candidates = [];
-  const titleSeen = new Set();
-  const accepted = [];
-  for (const row of rows) {
-    const titleKey = String(row.title).toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
-    if (!titleKey || titleSeen.has(titleKey)) continue;
-    const published = Number(row.published_at_ms || row.saved_at_ms || 0);
-    if (!published || published > now + 5 * 60 * 1000) continue;
-    const tokens = discoveryTokens(row.title);
-    const tokenSet = new Set(tokens);
-    const duplicateStory = accepted.some(previous => {
-      if (String(previous.category || "").toLowerCase() !== String(row.category || "").toLowerCase()) return false;
-      const otherTime = Number(previous.published_at_ms || previous.saved_at_ms || 0);
-      if (!otherTime || Math.abs(otherTime - published) > 72 * 60 * 60 * 1000) return false;
-      const other = discoveryTokens(previous.title);
-      let shared = 0;
-      for (const word of other) if (tokenSet.has(word)) shared++;
-      const union = tokenSet.size + other.length - shared;
-      return tokenSet.size >= 4 && other.length >= 4 && union > 0 && shared / union >= 0.82;
-    });
-    if (duplicateStory) continue;
-    titleSeen.add(titleKey);
-    accepted.push(row);
-
-    const ageHours = Math.max(0, now - published) / 3600000;
-    const freshness = 32 * Math.exp(-ageHours / 60);
-    const breaking = Number(row.is_breaking) === 1 &&
-      (!Number(row.breaking_until_ms) || Number(row.breaking_until_ms) > now) ? 60 : 0;
-    const priority = Math.max(0, Number(row.trending_priority || 0)) * 15;
-    const editorial = String(row.why_it_matters || "").trim() ? 38 : 0;
-    const quality = (String(row.summary || row.description || "").trim() ? 8 : 0) +
-      (String(row.image || "").trim() ? 8 : 0) +
-      (String(row.url || "").startsWith("https://newstally.in/") ? 4 : 0);
-    const topicMomentum = Math.min(30, tokens.reduce((sum, token) =>
-      sum + Math.max(0, (tokenFrequency.get(token) || 0) - 1) * 3, 0));
-    candidates.push({
-      row,
-      id: row.collection === "ddnews" ? "dd_" + row.fid : row.fid,
-      score: freshness + breaking + priority + editorial + quality + topicMomentum,
-      trendScore: topicMomentum + priority + breaking,
-      published,
-    });
-  }
-
-  const ranking = candidates.slice().sort((a, b) => {
-    const av = section === "trending" ? a.trendScore + a.score * 0.18 : a.score;
-    const bv = section === "trending" ? b.trendScore + b.score * 0.18 : b.score;
-    return bv - av || b.published - a.published || a.id.localeCompare(b.id);
-  });
-  const selected = section === "editors-choice"
-    ? ranking.filter(entry => String(entry.row.why_it_matters || "").trim())
-    : ranking;
-  const page = selected.slice(offset, offset + limit);
-  const items = page.map((entry, index) => ({
-    ...rowToArticle(entry.row),
-    discoveryRank: offset + index + 1,
-    discoveryReason: String(entry.row.why_it_matters || "").trim()
-      ? "NewsTally editor's choice"
-      : section === "trending" ? "Trending in recent NewsTally coverage" : "Fresh, important NewsTally coverage",
-  }));
-  const hasMore = offset + limit < selected.length;
-  return json({
-    items,
-    section,
-    nextCursor: hasMore ? "offset:" + (offset + limit) : null,
-    hasMore,
-    generatedAt: new Date(now).toISOString(),
-    rankingSignals: ["freshness", "breaking priority", "verified editorial context", "topic momentum", "content completeness"],
-  });
-}
-
-async function handleBalancedHomeFeed"""
-    t = once(t, anchor, insert, "shared discovery feed handler")
-    t = once(
-        t,
-        'for (const key of ["limit", "category", "collection", "cursor", "order", "diversify", "q", "window", "year"]) {',
-        'for (const key of ["limit", "category", "collection", "cursor", "order", "diversify", "q", "window", "year", "section"]) {',
-        "discovery section cache key",
-    )
-    old = """      if (parts[0] === "feed" && parts.length === 1) {
-        return await withEdgeCache(request, url, () => handleFeed(env, url, request.cf || {}));
-      }"""
-    new = """      if (parts[0] === "feed" && parts[1] === "discovery" && parts.length === 2) {
-        return await withEdgeCache(request, url, () => handleDiscoveryFeed(env, url));
-      }
-      if (parts[0] === "feed" && parts.length === 1) {
-        return await withEdgeCache(request, url, () => handleFeed(env, url, request.cf || {}));
-      }"""
-    t = once(t, old, new, "discovery API route")
+  ]);"""
+    t = once(t, cleanup_old, cleanup_new, "bounded seen-history retention cleanup")
     write(rel, t)
 
 def patch_migration():
