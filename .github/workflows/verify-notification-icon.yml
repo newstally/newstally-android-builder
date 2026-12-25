@@ -167,10 +167,23 @@ jobs:
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" | grep -q "package: name='in.newstally.app'"
           RESOURCE_DUMP="$("$AAPT" dump resources "$APK")"
-          printf '%s\n' "$RESOURCE_DUMP" | grep -Fq 'drawable/ic_notification'
-          printf '%s\n' "$RESOURCE_DUMP" | grep -Fq 'newstally_splash_logo'
-          printf '%s\n' "$RESOURCE_DUMP" | grep -Fq 'newstally_wordmark'
-          "$AAPT" dump xmltree "$APK" AndroidManifest.xml | grep -Fq 'com.google.firebase.messaging.default_notification_icon'
+          case "$RESOURCE_DUMP" in
+            *"drawable/ic_notification"*) ;;
+            *) echo "::error::APK is missing drawable/ic_notification."; exit 1 ;;
+          esac
+          case "$RESOURCE_DUMP" in
+            *"newstally_splash_logo"*) ;;
+            *) echo "::error::APK is missing newstally_splash_logo."; exit 1 ;;
+          esac
+          case "$RESOURCE_DUMP" in
+            *"newstally_wordmark"*) ;;
+            *) echo "::error::APK is missing the original newstally_wordmark asset."; exit 1 ;;
+          esac
+          MANIFEST_DUMP="$("$AAPT" dump xmltree "$APK" AndroidManifest.xml)"
+          case "$MANIFEST_DUMP" in
+            *"com.google.firebase.messaging.default_notification_icon"*) ;;
+            *) echo "::error::APK manifest is missing Firebase's default NewsTally notification icon."; exit 1 ;;
+          esac
           echo "APK contains the NewsTally notification icon, full-wordmark splash drawable and Firebase default-icon metadata."
           echo "Unsigned QA APK built and checked: $(stat -c%s "$APK") bytes."
           echo "This workflow does not sign, release, deploy or publish the APK."
