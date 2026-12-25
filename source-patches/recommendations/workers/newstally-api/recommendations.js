@@ -299,9 +299,11 @@ async function handleRecommendationFeed(request, env, userId, url) {
   const offset = offsetMatch ? boundedInteger(offsetMatch[1], 0, 120) : 0;
   const now = Date.now();
 
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(userId));
+  const userCacheId = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');
   const cacheKey = new Request(
     'https://recommendation-cache.newstally.internal/' +
-    encodeURIComponent(userId) + '/' + surface + '?offset=' + offset + '&limit=' + limit,
+    userCacheId + '/' + surface + '?offset=' + offset + '&limit=' + limit,
     { method: 'GET' },
   );
   const cache = caches.default;
@@ -321,9 +323,9 @@ async function handleRecommendationFeed(request, env, userId, url) {
     ).bind(userId, surface, surface),
     env.DB.prepare(
       'SELECT * FROM articles INDEXED BY idx_articles_saved_feed_cursor_covering ' +
-      'WHERE saved_at_ms IS NOT NULL AND title IS NOT NULL AND TRIM(title) <> ? ' +
+      'WHERE saved_at_ms IS NOT NULL AND saved_at_ms >= ? AND title IS NOT NULL AND TRIM(title) <> ? ' +
       'ORDER BY saved_at_ms DESC, collection ASC, fid ASC LIMIT ?'
-    ).bind('', CANDIDATE_LIMIT),
+    ).bind(now - 30 * 24 * 60 * 60 * 1000, '', CANDIDATE_LIMIT),
     env.DB.prepare(
       'SELECT content_id FROM nt_recommendation_feedback ' +
       'WHERE user_id = ? AND surface = ? AND feedback = ? LIMIT 500'
