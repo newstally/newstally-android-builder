@@ -1,0 +1,67 @@
+name: Smoke-test NewsTally feed quality endpoints
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".feed-quality-smoke"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-feed-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out public runner control files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify live India-wide and editorial feed APIs
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const base = "https://newstally-api.newstallyofficial.workers.dev";
+          const headers = { "Origin": "https://newstally.in", "Accept": "application/json", "User-Agent": "NewsTally-Feed-Quality-Smoke/1.0" };
+          async function get(path) {
+            const start = performance.now();
+            const response = await fetch(base + path, { headers, signal: AbortSignal.timeout(20000) });
+            const elapsed = Math.round(performance.now() - start);
+            const text = await response.text();
+            let body;
+            try { body = JSON.parse(text); } catch { throw new Error(path + ": not JSON (HTTP " + response.status + ") " + text.slice(0,200)); }
+            if (!response.ok) throw new Error(path + ": HTTP " + response.status + " " + JSON.stringify(body).slice(0,300));
+            if (!Array.isArray(body.items)) throw new Error(path + ": missing items[]");
+            const ids = body.items.map(x => String(x?.id || "").trim()).filter(Boolean);
+            if (ids.length !== body.items.length) throw new Error(path + ": item id/title shape invalid");
+            if (new Set(ids).size !== ids.length) throw new Error(path + ": duplicate article IDs in page");
+            if (body.hasMore === true && !(typeof body.nextCursor === "string" && body.nextCursor.length)) {
+              throw new Error(path + ": hasMore=true without nextCursor");
+            }
+            console.log(path + ": HTTP " + response.status + ", " + body.items.length + " valid unique articles, " + elapsed + "ms, hasMore=" + Boolean(body.hasMore));
+            return body;
+          }
+          const top = await get("/feed/discovery?section=top50&limit=10");
+          if (top.items.length < 5) throw new Error("Top 50 returned only " + top.items.length + " stories");
+          const trending = await get("/feed/discovery?section=trending&limit=5");
+          if (!trending.items.length) throw new Error("Trending discovery feed is empty");
+          const editor = await get("/feed/discovery?section=editors-choice&limit=5");
+          if (editor.items.some(item => !String(item.whyItMatters || "").trim())) {
+            throw new Error("Editor's Choice returned a story without verified editorial context");
+          }
+          console.log("Editor's Choice: " + editor.items.length + " genuinely editor-marked stories");
+          const all = await get("/feed?limit=20&diversify=1");
+          if (all.items.length < 10) throw new Error("Shared India-wide All feed returned fewer than 10 stories");
+          const anon = await fetch(base + "/recommendations/feed?surface=NTQUICK&limit=5", { headers, signal: AbortSignal.timeout(15000) });
+          if (anon.status !== 401) throw new Error("Personalized feed must require authentication; got " + anon.status);
+          const preflight = await fetch(base + "/recommendations/events", {
+            method: "OPTIONS",
+            headers: { "Origin": "https://newstally.in", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,content-type" }
+          });
+          if (!preflight.ok || !(preflight.headers.get("access-control-allow-headers") || "").toLowerCase().includes("authorization")) {
+            throw new Error("Recommendation API Authorization CORS preflight failed");
+          }
+          console.log("Feed-quality API smoke tests passed.");
+          NODE
