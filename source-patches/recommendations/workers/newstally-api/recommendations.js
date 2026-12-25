@@ -14,7 +14,7 @@ function responseJson(data, status = 200, headers = {}) {
     status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
-      'cache-control': status >= 400 ? 'no-store' : 'private, max-age=20',
+      'cache-control': 'no-store',
       'access-control-allow-origin': '*',
       'access-control-allow-methods': 'GET, POST, OPTIONS',
       'access-control-allow-headers': 'Content-Type, Accept, Authorization',
@@ -265,8 +265,17 @@ function rankCandidates(rows, interestRows, blockedIds, surface, now) {
       (String(row.why_it_matters || '').trim() ? 10 : 0) +
       (Number(row.source_count || 1) > 1 ? 10 : 0);
     const engagement = Math.max(20, Math.min(100, Number(row.trending_priority || 0) * 15));
-    const score = interest * 0.30 + importance * 0.25 + freshness * 0.20 +
-      Math.min(100, quality) * 0.10 + engagement * 0.10 + 50 * 0.05;
+    const shortLength = String(row.summary || row.description || '').trim().length;
+    const predictedConsumption = Math.max(0, Math.min(100,
+      35 + interest * 0.35 + Math.min(30, shortLength / 12) +
+      (String(row.image || '').trim() ? 8 : 0)
+    ));
+    const diversity = 50;
+    const score = surface === 'NTQUICK'
+      ? interest * 0.30 + predictedConsumption * 0.25 + freshness * 0.20 +
+        importance * 0.15 + diversity * 0.10
+      : interest * 0.30 + importance * 0.25 + freshness * 0.20 +
+        Math.min(100, quality) * 0.10 + engagement * 0.10 + diversity * 0.05;
 
     candidates.push({ row, id, score, interest, importance, category });
   }
@@ -290,55 +299,103 @@ function rankCandidates(rows, interestRows, blockedIds, surface, now) {
   }));
 }
 
+async function loadCandidatePool(env, now) {
+  const edgeKey = new Request('https://recommendation-data.newstally.internal/candidates/v1', { method: 'GET' });
+  const edge = caches.default;
+  const edgeHit = await edge.match(edgeKey);
+  if (edgeHit) return edgeHit.json();
+
+  const kvKey = 'nt:recommendation:candidates:v1';
+  let rows = null;
+  if (env.TRENDING_CACHE) {
+    try {
+      const cached = await env.TRENDING_CACHE.get(kvKey, { type: 'json' });
+      if (Array.isArray(cached)) rows = cached;
+    } catch (error) {
+      console.warn('[newstally-api] recommendation KV read failed', error?.message || 'unknown error');
+    }
+  }
+
+  if (!rows) {
+    const result = await env.DB.prepare(
+      'SELECT * FROM articles INDEXED BY idx_articles_saved_feed_cursor_covering ' +
+      'WHERE saved_at_ms IS NOT NULL AND saved_at_ms >= ? AND title IS NOT NULL AND TRIM(title) <> ? ' +
+      'ORDER BY saved_at_ms DESC, collection ASC, fid ASC LIMIT ?'
+    ).bind(now - 30 * 24 * 60 * 60 * 1000, '', CANDIDATE_LIMIT).all();
+    rows = result.results || [];
+    if (env.TRENDING_CACHE) {
+      try {
+        await env.TRENDING_CACHE.put(kvKey, JSON.stringify(rows), { expirationTtl: 300 });
+      } catch (error) {
+        console.warn('[newstally-api] recommendation KV write failed', error?.message || 'unknown error');
+      }
+    }
+  }
+
+  await edge.put(edgeKey, new Response(JSON.stringify(rows), {
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=60' },
+  }));
+  return rows;
+}
+
 async function handleRecommendationFeed(request, env, userId, url) {
   const surface = String(url.searchParams.get('surface') || '').toUpperCase();
   if (surface !== 'FOR_YOU' && surface !== 'NTQUICK') return responseJson({ error: 'invalid recommendation surface' }, 400);
   const limit = boundedInteger(url.searchParams.get('limit'), surface === 'NTQUICK' ? 20 : 51, 51) || 1;
   const cursorRaw = url.searchParams.get('cursor') || '';
-  const offsetMatch = cursorRaw.match(/^offset:(\d+)$/);
+  const offsetMatch = cursorRaw.match(/^offset:(\\d+)$/);
   const offset = offsetMatch ? boundedInteger(offsetMatch[1], 0, 120) : 0;
   const now = Date.now();
 
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(userId));
-  const userCacheId = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  // One compact indexed row read supplies the complete learned profile. This
+  // avoids a D1 interests join and a second feedback query on every page.
+  const profile = await env.DB.prepare(
+    'SELECT paused, profile_version, interest_profile_json, blocked_content_ids_json ' +
+    'FROM nt_recommendation_state WHERE user_id = ? AND surface = ? LIMIT 1'
+  ).bind(userId, surface).first();
+
+  const profileVersion = Number(profile?.profile_version || 0);
+  const cacheDigest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(userId + ':' + surface + ':' + profileVersion),
+  );
+  const cacheId = Array.from(new Uint8Array(cacheDigest))
+    .map((byte) => byte.toString(16).padStart(2, '0')).join('');
   const cacheKey = new Request(
     'https://recommendation-cache.newstally.internal/' +
-    userCacheId + '/' + surface + '?offset=' + offset + '&limit=' + limit,
+    cacheId + '?offset=' + offset + '&limit=' + limit,
     { method: 'GET' },
   );
+
   const cache = caches.default;
   const cached = await cache.match(cacheKey);
   if (cached) return new Response(cached.body, {
     status: cached.status,
-    headers: { ...Object.fromEntries(cached.headers), 'x-newstally-recommendations-cache': 'HIT' },
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-headers': 'Content-Type, Accept, Authorization',
+      'x-newstally-recommendations-cache': 'HIT',
+    },
   });
 
-  const pageQueries = await env.DB.batch([
-    env.DB.prepare(
-      'SELECT COALESCE(s.paused, 0) AS paused, i.interest_type, i.interest_key, i.score ' +
-      'FROM (SELECT ? AS user_id) u ' +
-      'LEFT JOIN nt_recommendation_state s ON s.user_id = u.user_id AND s.surface = ? ' +
-      'LEFT JOIN nt_recommendation_interests i ON i.user_id = u.user_id AND i.surface = ? ' +
-      'ORDER BY i.score DESC LIMIT 100'
-    ).bind(userId, surface, surface),
-    env.DB.prepare(
-      'SELECT * FROM articles INDEXED BY idx_articles_saved_feed_cursor_covering ' +
-      'WHERE saved_at_ms IS NOT NULL AND saved_at_ms >= ? AND title IS NOT NULL AND TRIM(title) <> ? ' +
-      'ORDER BY saved_at_ms DESC, collection ASC, fid ASC LIMIT ?'
-    ).bind(now - 30 * 24 * 60 * 60 * 1000, '', CANDIDATE_LIMIT),
-    env.DB.prepare(
-      'SELECT content_id FROM nt_recommendation_feedback ' +
-      'WHERE user_id = ? AND surface = ? AND feedback = ? LIMIT 500'
-    ).bind(userId, surface, 'NOT_INTERESTED'),
-  ]);
+  const paused = Number(profile?.paused || 0) === 1;
+  let interestRows = [];
+  let blockedIds = new Set();
+  try {
+    const parsedInterests = JSON.parse(profile?.interest_profile_json || '[]');
+    if (Array.isArray(parsedInterests)) interestRows = parsedInterests;
+  } catch {}
+  try {
+    const parsedBlocked = JSON.parse(profile?.blocked_content_ids_json || '[]');
+    if (Array.isArray(parsedBlocked)) blockedIds = new Set(parsedBlocked.map(String));
+  } catch {}
+  if (paused) interestRows = [];
 
-  const profileRows = pageQueries[0].results || [];
-  const paused = Number(profileRows[0]?.paused || 0) === 1;
-  const interestRows = paused ? [] : profileRows.filter((row) => row.interest_type && row.interest_key);
-  const articleRows = pageQueries[1].results || [];
-  const blockedIds = new Set((pageQueries[2].results || []).map((row) => String(row.content_id)));
+  const articleRows = await loadCandidatePool(env, now);
   const ranked = rankCandidates(articleRows, interestRows, blockedIds, surface, now);
-
   const pageItems = ranked.slice(offset, offset + limit).map((entry) => entry.item);
   const hasMore = offset + limit < ranked.length;
   const nextCursor = hasMore ? 'offset:' + (offset + limit) : null;
@@ -349,18 +406,36 @@ async function handleRecommendationFeed(request, env, userId, url) {
     hasMore,
     personalized: !paused && interestRows.length > 0,
     surface,
+    profileVersion,
     generatedAt: new Date(now).toISOString(),
   };
-  const response = responseJson(body, 200, {
-    'cache-control': 'public, max-age=45',
-    'x-newstally-recommendations-cache': 'MISS',
-  });
   const cacheResponse = new Response(JSON.stringify(body), {
     status: 200,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=45' },
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=20' },
   });
   await cache.put(cacheKey, cacheResponse);
-  return response;
+  return responseJson(body, 200, {
+    'cache-control': 'no-store',
+    'x-newstally-recommendations-cache': 'MISS',
+  });
+}
+
+async function refreshUserRecommendationSnapshot(env, userId, surface) {
+  await env.DB.prepare(
+    'UPDATE nt_recommendation_state SET ' +
+    'interest_profile_json = COALESCE((' +
+      'SELECT json_group_array(json_object(\'interest_type\', interest_type, \'interest_key\', interest_key, \'score\', score)) ' +
+      'FROM (SELECT interest_type, interest_key, score FROM nt_recommendation_interests ' +
+      'WHERE user_id = ? AND surface = ? ORDER BY score DESC LIMIT 80)' +
+    '), \'[]\'), ' +
+    'blocked_content_ids_json = COALESCE((' +
+      'SELECT json_group_array(content_id) FROM (' +
+        'SELECT content_id FROM nt_recommendation_feedback WHERE user_id = ? AND surface = ? ' +
+        'AND feedback = \'NOT_INTERESTED\' ORDER BY created_at_ms DESC LIMIT 150' +
+      ')' +
+    '), \'[]\') ' +
+    'WHERE user_id = ? AND surface = ?'
+  ).bind(userId, surface, userId, surface, userId, surface).run();
 }
 
 async function handleRecommendationEvents(request, env, userId) {
@@ -479,6 +554,22 @@ async function handleRecommendationEvents(request, env, userId) {
     statements.push(env.DB.prepare(
       'UPDATE nt_recommendation_events SET applied = 1 WHERE user_id = ? AND surface = ? AND applied = 0'
     ).bind(userId, surface));
+
+    statements.push(env.DB.prepare(
+      'UPDATE nt_recommendation_state SET ' +
+      'interest_profile_json = COALESCE((' +
+        'SELECT json_group_array(json_object(\'interest_type\', interest_type, \'interest_key\', interest_key, \'score\', score)) ' +
+        'FROM (SELECT interest_type, interest_key, score FROM nt_recommendation_interests ' +
+        'WHERE user_id = ? AND surface = ? ORDER BY score DESC LIMIT 80)' +
+      '), \'[]\'), ' +
+      'blocked_content_ids_json = COALESCE((' +
+        'SELECT json_group_array(content_id) FROM (' +
+          'SELECT content_id FROM nt_recommendation_feedback WHERE user_id = ? AND surface = ? ' +
+          'AND feedback = \'NOT_INTERESTED\' ORDER BY created_at_ms DESC LIMIT 150' +
+        ')' +
+      '), \'[]\') ' +
+      'WHERE user_id = ? AND surface = ?'
+    ).bind(userId, surface, userId, surface, userId, surface));
   }
 
   await env.DB.batch(statements);
@@ -520,20 +611,28 @@ async function handleRecommendationPreferences(request, env, userId) {
       'INSERT INTO nt_recommendation_state (user_id, surface, paused, profile_version, updated_at_ms) ' +
       'VALUES (?, ?, 0, 1, ?) ON CONFLICT(user_id, surface) DO UPDATE SET profile_version = profile_version + 1, updated_at_ms = excluded.updated_at_ms'
     ).bind(userId, surface, now).run();
+    await refreshUserRecommendationSnapshot(env, userId, surface);
   } else if (action === 'not_interested') {
     if (!contentId) return responseJson({ error: 'content id is required' }, 400);
     await env.DB.prepare(
       'INSERT INTO nt_recommendation_feedback (user_id, surface, content_id, feedback, created_at_ms) VALUES (?, ?, ?, ?, ?) ' +
       'ON CONFLICT(user_id, surface, content_id) DO UPDATE SET feedback = excluded.feedback, created_at_ms = excluded.created_at_ms'
     ).bind(userId, surface, contentId, 'NOT_INTERESTED', now).run();
+    await env.DB.prepare(
+      'INSERT INTO nt_recommendation_state (user_id, surface, paused, profile_version, updated_at_ms) ' +
+      'VALUES (?, ?, 0, 1, ?) ON CONFLICT(user_id, surface) DO UPDATE SET profile_version = profile_version + 1, updated_at_ms = excluded.updated_at_ms'
+    ).bind(userId, surface, now).run();
+    await refreshUserRecommendationSnapshot(env, userId, surface);
   } else if (action === 'reset') {
     await env.DB.batch([
       env.DB.prepare('DELETE FROM nt_recommendation_interests WHERE user_id = ? AND surface = ?').bind(userId, surface),
       env.DB.prepare('DELETE FROM nt_recommendation_feedback WHERE user_id = ? AND surface = ?').bind(userId, surface),
       env.DB.prepare('DELETE FROM nt_recommendation_events WHERE user_id = ? AND surface = ?').bind(userId, surface),
       env.DB.prepare(
-        'INSERT INTO nt_recommendation_state (user_id, surface, paused, profile_version, updated_at_ms) VALUES (?, ?, 0, 1, ?) ' +
-        'ON CONFLICT(user_id, surface) DO UPDATE SET paused = 0, profile_version = profile_version + 1, updated_at_ms = excluded.updated_at_ms'
+        'INSERT INTO nt_recommendation_state (user_id, surface, paused, profile_version, interest_profile_json, blocked_content_ids_json, updated_at_ms) ' +
+        'VALUES (?, ?, 0, 1, '[], '[], ?) ' +
+        'ON CONFLICT(user_id, surface) DO UPDATE SET paused = 0, profile_version = profile_version + 1, ' +
+        'interest_profile_json = '[], blocked_content_ids_json = '[], updated_at_ms = excluded.updated_at_ms'
       ).bind(userId, surface, now),
     ]);
   } else {
@@ -548,9 +647,10 @@ export function isRecommendationRequest(request) {
 
 export function isRecommendationWrite(request) {
   const url = new URL(request.url);
-  return request.method === 'POST' &&
+  return request.method === 'POST' && (
     url.pathname === '/recommendations/events' ||
-    request.method === 'POST' && url.pathname === '/recommendations/preferences';
+    url.pathname === '/recommendations/preferences'
+  );
 }
 
 export async function handleRecommendationRequest(request, env) {
