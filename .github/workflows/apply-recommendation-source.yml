@@ -1,4 +1,4 @@
-name: Apply NewsTally recommendation source changes
+name: Apply NewsTally feed quality source changes
 
 on:
   push:
@@ -95,27 +95,34 @@ jobs:
           git -C "$SOURCE_DIR" checkout -b "$TARGET_BRANCH"
           echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
 
-      - name: Apply staged recommendation implementation
+      - name: Apply staged feed-quality implementation
         run: |
           set -euo pipefail
-          python -m py_compile source-patches/recommendations/scripts/apply_recommendation_engine.py
-          python source-patches/recommendations/scripts/apply_search_pagination_v2.py             "$SOURCE_DIR" "$GITHUB_WORKSPACE"
+          python -m py_compile source-patches/feed-quality/apply_feed_quality.py
+          python source-patches/feed-quality/apply_feed_quality.py "$SOURCE_DIR"
 
       - name: Validate Worker JavaScript and D1 migration
         run: |
           set -euo pipefail
           node --check "$SOURCE_DIR/workers/newstally-api/worker.js"
           node --check "$SOURCE_DIR/workers/newstally-api/recommendations.js"
-          python - "$SOURCE_DIR/workers/newstally-api/migrations/0009_personalized_recommendations.sql" <<'PY'
+          python - "$SOURCE_DIR/workers/newstally-api/migrations/0009_personalized_recommendations.sql" "$SOURCE_DIR/workers/newstally-api/migrations/0010_recommendation_seen.sql" <<'PY'
           import sqlite3, sys
-          migration = open(sys.argv[1], encoding="utf-8").read()
           db = sqlite3.connect(":memory:")
-          db.executescript(migration)
+          db.executescript("""
+          CREATE TABLE articles (
+            fid TEXT, collection TEXT, title TEXT, published_at_ms INTEGER,
+            saved_at_ms INTEGER, why_it_matters TEXT
+          );
+          """)
+          db.executescript(open(sys.argv[1], encoding="utf-8").read())
+          db.executescript(open(sys.argv[2], encoding="utf-8").read())
           required = {
               "nt_recommendation_state",
               "nt_recommendation_interests",
               "nt_recommendation_events",
               "nt_recommendation_feedback",
+              "nt_recommendation_seen",
           }
           present = {row[0] for row in db.execute(
               "SELECT name FROM sqlite_master WHERE type='table'"
@@ -123,7 +130,12 @@ jobs:
           missing = required - present
           if missing:
               raise SystemExit("Missing migrated tables: " + ", ".join(sorted(missing)))
-          print("Recommendation D1 migration syntax and table creation verified.")
+          indexes = {row[0] for row in db.execute(
+              "SELECT name FROM sqlite_master WHERE type='index'"
+          )}
+          if "idx_articles_editorial_choices" not in indexes:
+              raise SystemExit("Missing indexed editorial-choice lookup.")
+          print("Recommendation, seen-history and editorial discovery migrations verified.")
           PY
           grep -q 'TRENDING_CACHE' "$SOURCE_DIR/workers/newstally-api/wrangler.jsonc"
 
@@ -139,8 +151,8 @@ jobs:
           TARGET_BRANCH: ${{ steps.refs.outputs.target_branch }}
         run: |
           set -euo pipefail
-          git -C "$SOURCE_DIR" add             workers/newstally-api/worker.js             workers/newstally-api/recommendations.js             workers/newstally-api/migrations/0009_personalized_recommendations.sql             native-android/app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt             native-android/app/src/main/java/in/newstally/app/data/NewsTallyModels.kt             native-android/app/src/main/java/in/newstally/app/data/NativeForYouIntelligence.kt             native-android/app/src/main/java/in/newstally/app/ui/NativeForYouScreen.kt             native-android/app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt             native-android/app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
-          git -C "$SOURCE_DIR" commit -m "feat(recommendations): add personalized For You and NTquick engines"
+          git -C "$SOURCE_DIR" add             workers/newstally-api/worker.js             workers/newstally-api/recommendations.js             workers/newstally-api/migrations/0010_recommendation_seen.sql             native-android/app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt             native-android/app/src/main/java/in/newstally/app/data/NewsTallyModels.kt             native-android/app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt             native-android/app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt             native-android/app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
+          git -C "$SOURCE_DIR" commit -m "feat(feed): suppress seen stories and add ranked discovery feeds"
           git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
           echo "### Recommendation source branch created" >> "$GITHUB_STEP_SUMMARY"
           echo "- Repository: newstally/newstallyv1" >> "$GITHUB_STEP_SUMMARY"
