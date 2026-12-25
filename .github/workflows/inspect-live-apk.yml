@@ -1,0 +1,52 @@
+name: Inspect live NewsTally APK metadata
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".inspect-live-apk-trigger"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    if: "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'apk:inspect') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch and print current live APK metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sS --max-time 30             -H 'Accept: application/json'             -H 'Cache-Control: no-cache, no-store'             -H 'Pragma: no-cache'             "https://newstally.in/apk/latest.json?inspect=$(date +%s)"             -o "$RUNNER_TEMP/live-apk.json"             -w 'HTTP %{http_code} | %{content_type} | %{size_download} bytes
+'
+          node - "$RUNNER_TEMP/live-apk.json" <<'NODE'
+          const fs = require('fs')
+          const value = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
+          console.log(JSON.stringify({
+            version: value.version,
+            versionCode: value.versionCode,
+            builtAt: value.builtAt,
+            sourceCommit: value.sourceCommit,
+            fileSizeBytes: value.fileSizeBytes,
+            sha256: value.sha256,
+            downloadUrl: value.downloadUrl,
+            siteDownloadUrl: value.siteDownloadUrl,
+            signingCertificateSha256: value.signingCertificateSha256,
+            upgradeRequiresReinstall: value.upgradeRequiresReinstall
+          }, null, 2))
+          if (value.version !== "3.00.20" || value.sha256 !== "9182e02c7ae15609007d02f3e8e2895c20b5eba82c5cb48a5376360ad0d3d757") {
+            throw new Error("Live APK metadata is not the latest signed release.")
+          }
+          NODE
+
+      - name: Inspect live stable APK redirect
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sS -I -L --max-time 30             -H 'Cache-Control: no-cache, no-store'             https://newstally.in/downloads/NewsTally.apk             -o "$RUNNER_TEMP/live-apk-headers.txt"             -w 'Final HTTP %{http_code} | %{url_effective} | %{size_download} bytes
+'
+          cat "$RUNNER_TEMP/live-apk-headers.txt"
