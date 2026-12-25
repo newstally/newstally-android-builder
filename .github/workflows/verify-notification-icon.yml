@@ -98,6 +98,7 @@ jobs:
           grep -Fq 'com.google.firebase.messaging.default_notification_icon' native-android/app/src/main/AndroidManifest.xml
           grep -Fq 'android:resource="@drawable/ic_notification"' native-android/app/src/main/AndroidManifest.xml
           grep -Fq '@drawable/newstally_splash_logo' native-android/app/src/main/res/values/themes.xml
+          grep -Fq '@drawable/newstally_splash_logo' native-android/app/src/main/res/values-night/themes.xml
           test -s native-android/app/src/main/res/drawable-nodpi/newstally_wordmark.png
           grep -Fq 'android:drawable="@drawable/newstally_wordmark"' native-android/app/src/main/res/drawable/newstally_splash_logo.xml
           grep -Fq '.bigText(title)' native-android/app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt
