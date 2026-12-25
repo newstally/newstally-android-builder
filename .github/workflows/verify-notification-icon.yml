@@ -198,7 +198,7 @@ jobs:
           cd "$SOURCE_DIR"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add native-android/app/src/main/res/drawable/ic_notification.xml native-android/app/src/main/java/in/newstally/app/ui/NativeStaticTranslations.kt native-android/app/src/main/AndroidManifest.xml native-android/app/src/main/res/values/themes.xml native-android/app/src/main/res/drawable/newstally_splash_logo.xml native-android/app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt
+          git add native-android/app/src/main/res/drawable/ic_notification.xml native-android/app/src/main/java/in/newstally/app/ui/NativeStaticTranslations.kt native-android/app/src/main/AndroidManifest.xml native-android/app/src/main/res/values/themes.xml native-android/app/src/main/res/values-night/themes.xml native-android/app/src/main/res/drawable/newstally_splash_logo.xml native-android/app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt
           if git diff --cached --quiet; then
             echo "Notification icon already matches the staged public patch."
           else
