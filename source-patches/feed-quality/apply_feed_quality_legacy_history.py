@@ -76,7 +76,7 @@ once(old, new, "upgrade legacy read IDs into ordered seen history")
 import re
 
 pattern = re.compile(
-    r"    suspend fun markRead\\(context: Context, article: NewsArticle\\) \\{.*?    suspend fun removeSaved\\(",
+    r"    suspend fun markRead\(context: Context, article: NewsArticle\) \{.*?    suspend fun removeSaved\(",
     re.DOTALL,
 )
 replacement = """    suspend fun markRead(context: Context, article: NewsArticle) {
