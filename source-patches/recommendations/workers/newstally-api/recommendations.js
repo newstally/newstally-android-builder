@@ -2,7 +2,7 @@ const FIREBASE_PROJECT_ID = 'newstallyin';
 const FIREBASE_ISSUER = 'https://securetoken.google.com/' + FIREBASE_PROJECT_ID;
 const FIREBASE_JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const MAX_EVENTS = 10;
-const CANDIDATE_LIMIT = 180;
+const CANDIDATE_LIMIT = 220;
 const EVENT_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 const STOP_WORDS = new Set(('about after again also among and any are because been before being both but can could did does doing down each few for from had has have having here how into its itself just more most news latest update says said report reports india indian world today live the a an is in on to of as at by it we us do its new their his her no per via may might has have be if pm am day days year years according officials sources').split(/\s+/));
 
@@ -129,6 +129,19 @@ function normalizeTopics(row) {
     .slice(0, 8))];
 }
 
+function normalizeEntities(row) {
+  const values = [];
+  for (const raw of [row.hashtags, row.seo_keywords]) {
+    const parsed = safeJson(raw);
+    if (Array.isArray(parsed)) values.push(...parsed);
+    else if (typeof parsed === 'string') values.push(...parsed.split(/[,|;]/));
+  }
+  return [...new Set(values.map((value) => String(value).replace(/^#/, '').trim())
+    .filter((value) => value.length >= 3 && value.length <= 64)
+    .filter((value) => /[A-Z]/.test(value) && (/[A-Z]{2,}/.test(value) || /[a-z][A-Z]/.test(value) || /[0-9]/.test(value)))
+    .map((value) => value.toLowerCase()))].slice(0, 10);
+}
+
 function eventWeight(type, durationMs) {
   switch (type) {
     case 'ARTICLE_IMPRESSION': return 0.12;
@@ -223,89 +236,112 @@ function topicMatches(row, topicScores) {
   return matches ? total / matches : 50;
 }
 
-function chooseReason(row, interest, importance) {
-  if (Number(row.is_breaking) === 1 && (!Number(row.breaking_until_ms) || Number(row.breaking_until_ms) > Date.now())) {
-    return 'Important breaking update';
-  }
+function chooseReason(row, interest, importance, surface) {
+  if (Number(row.is_breaking) === 1 && (!Number(row.breaking_until_ms) || Number(row.breaking_until_ms) > Date.now())) return 'Important breaking update';
   if (importance >= 72) return 'Trending NewsTally update';
-  if (interest >= 68) return 'Based on your reading interests';
+  if (interest >= 68) return surface === 'NTQUICK' ? 'Based on your NTquick interests' : 'Based on your reading interests';
   return 'Fresh NewsTally update';
 }
 
+function titleTokens(value) {
+  return new Set(String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(/\s+/)
+    .filter((word) => word.length >= 3 && !STOP_WORDS.has(word)));
+}
+
+function similarDevelopingStory(left, right) {
+  if (String(left.category || '').toLowerCase() !== String(right.category || '').toLowerCase()) return false;
+  const aTime = Number(left.published_at_ms || left.saved_at_ms || 0);
+  const bTime = Number(right.published_at_ms || right.saved_at_ms || 0);
+  if (!aTime || !bTime || Math.abs(aTime - bTime) > 72 * 60 * 60 * 1000) return false;
+  const a = titleTokens(left.title), b = titleTokens(right.title);
+  if (a.size < 4 || b.size < 4) return false;
+  let intersection = 0;
+  for (const token of a) if (b.has(token)) intersection++;
+  const union = a.size + b.size - intersection;
+  return union > 0 && intersection / union >= 0.82;
+}
+
 function rankCandidates(rows, interestRows, blockedIds, surface, now) {
-  const categoryScores = new Map();
-  const topicScores = new Map();
+  const categoryScores = new Map(), topicScores = new Map(), entityScores = new Map();
   for (const item of interestRows) {
     const key = String(item.interest_key || '').toLowerCase();
-    const score = Math.max(0, Math.min(100, Number(item.score || 50)));
+    const rawScore = Math.max(0, Math.min(100, Number(item.score ?? 50)));
+    const explicit = Number(item.is_explicit || 0) === 1;
+    const lastEvent = Number(item.last_event_ms || 0);
+    const ageDays = lastEvent > 0 ? Math.max(0, now - lastEvent) / 86400000 : 0;
+    const score = explicit ? rawScore : 50 + (rawScore - 50) * Math.max(0.35, Math.exp(-ageDays / 45));
     if (item.interest_type === 'category') categoryScores.set(key, score);
     else if (item.interest_type === 'topic') topicScores.set(key, score);
+    else if (item.interest_type === 'entity') entityScores.set(key, score);
   }
-
-  const candidates = [];
-  const seenContent = new Set();
-  const seenExactHeadlines = new Set();
+  const candidates = [], seenContent = new Set(), seenTitles = new Set(), acceptedRows = [];
   for (const row of rows) {
     if (!row || !row.fid || !String(row.title || '').trim()) continue;
     const id = articleIdForRow(row);
     if (blockedIds.has(id) || seenContent.has(id)) continue;
-    const normalizedTitle = String(row.title).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-    if (normalizedTitle && seenExactHeadlines.has(normalizedTitle)) continue;
+    const title = String(row.title).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    if (title && seenTitles.has(title)) continue;
+    if (acceptedRows.some((previous) => similarDevelopingStory(previous, row))) continue;
     seenContent.add(id);
-    if (normalizedTitle) seenExactHeadlines.add(normalizedTitle);
+    if (title) seenTitles.add(title);
+    acceptedRows.push(row);
 
     const category = String(row.category || '').toLowerCase();
     const categoryScore = categoryScores.get(category) ?? 50;
-    const topicScore = topicMatches(row, topicScores);
-    const interest = Math.max(0, Math.min(100, categoryScore * 0.7 + topicScore * 0.3));
+    const topicValues = normalizeTopics(row).map((key) => topicScores.get(key)).filter((value) => value !== undefined);
+    const topicScore = topicValues.length ? topicValues.reduce((sum, value) => sum + value, 0) / topicValues.length : 50;
+    const entityValues = normalizeEntities(row).map((key) => entityScores.get(key)).filter((value) => value !== undefined);
+    const entityScore = entityValues.length ? entityValues.reduce((sum, value) => sum + value, 0) / entityValues.length : 50;
+    const interest = Math.max(0, Math.min(100, categoryScore * 0.45 + topicScore * 0.35 + entityScore * 0.20));
     const importance = importanceScore(row, now);
     const freshness = freshnessScore(row, now);
-    const quality = (String(row.summary || row.description || '').trim() ? 55 : 25) +
-      (String(row.image || '').trim() ? 15 : 0) +
+    const quality = (String(row.summary || row.description || '').trim() ? 60 : 20) +
+      (String(row.image || '').trim() ? 20 : 0) +
       (String(row.why_it_matters || '').trim() ? 10 : 0) +
-      (Number(row.source_count || 1) > 1 ? 10 : 0);
-    const engagement = Math.max(20, Math.min(100, Number(row.trending_priority || 0) * 15));
+      (String(row.url || '').startsWith('https://newstally.in/') ? 10 : 0);
     const shortLength = String(row.summary || row.description || '').trim().length;
     const predictedConsumption = Math.max(0, Math.min(100,
-      35 + interest * 0.35 + Math.min(30, shortLength / 12) +
-      (String(row.image || '').trim() ? 8 : 0)
+      30 + interest * 0.35 + Math.min(30, shortLength / 12) +
+      (String(row.image || '').trim() ? 10 : 0) + (Number(row.is_breaking) === 1 ? 15 : 0)
     ));
-    const diversity = 50;
+    const engagement = Math.max(20, Math.min(100, Number(row.trending_priority || 0) * 15));
     const score = surface === 'NTQUICK'
-      ? interest * 0.30 + predictedConsumption * 0.25 + freshness * 0.20 +
-        importance * 0.15 + diversity * 0.10
-      : interest * 0.30 + importance * 0.25 + freshness * 0.20 +
-        Math.min(100, quality) * 0.10 + engagement * 0.10 + diversity * 0.05;
-
+      ? interest * 0.30 + predictedConsumption * 0.25 + freshness * 0.20 + importance * 0.15 + 50 * 0.10
+      : interest * 0.30 + importance * 0.25 + freshness * 0.20 + Math.min(100, quality) * 0.10 + engagement * 0.10 + 50 * 0.05;
     candidates.push({ row, id, score, interest, importance, category });
   }
 
-  const selected = [];
-  const remaining = candidates.slice();
-  const maxCount = surface === 'NTQUICK' ? 20 : 51;
-  while (remaining.length && selected.length < maxCount) {
-    remaining.sort((a, b) => {
-      const aCount = selected.filter((item) => item.category === a.category).length;
-      const bCount = selected.filter((item) => item.category === b.category).length;
-      const aScore = a.score - aCount * 7;
-      const bScore = b.score - bCount * 7;
-      return bScore - aScore || Number(b.row.saved_at_ms || 0) - Number(a.row.saved_at_ms || 0);
+  const selected = [], remaining = candidates.slice();
+  while (remaining.length) {
+    remaining.sort((a, b) => b.score - a.score || Number(b.row.saved_at_ms || 0) - Number(a.row.saved_at_ms || 0));
+    const lastTwo = selected.slice(-2), lastFive = selected.slice(-5);
+    const eligible = remaining.filter((item) =>
+      !(lastTwo.length === 2 && lastTwo.every((x) => x.category === item.category)) &&
+      lastFive.filter((x) => x.category === item.category).length < 3
+    );
+    const pool = eligible.length ? eligible : remaining;
+    pool.sort((a, b) => {
+      const aCount = selected.filter((x) => x.category === a.category).length;
+      const bCount = selected.filter((x) => x.category === b.category).length;
+      return (b.score - bCount * 4) - (a.score - aCount * 4) ||
+        Number(b.row.saved_at_ms || 0) - Number(a.row.saved_at_ms || 0);
     });
-    selected.push(remaining.shift());
+    const chosen = pool[0];
+    selected.push(chosen);
+    remaining.splice(remaining.indexOf(chosen), 1);
   }
   return selected.map((item, index) => ({
-    item: articleJson(item.row, index, chooseReason(item.row, item.interest, item.importance), item.score),
+    item: articleJson(item.row, index, chooseReason(item.row, item.interest, item.importance, surface), item.score),
     score: item.score,
   }));
 }
-
 async function loadCandidatePool(env, now) {
-  const edgeKey = new Request('https://recommendation-data.newstally.internal/candidates/v1', { method: 'GET' });
+  const edgeKey = new Request('https://recommendation-data.newstally.internal/candidates/v2', { method: 'GET' });
   const edge = caches.default;
   const edgeHit = await edge.match(edgeKey);
   if (edgeHit) return edgeHit.json();
 
-  const kvKey = 'nt:recommendation:candidates:v1';
+  const kvKey = 'nt:recommendation:candidates:v2';
   let rows = null;
   if (env.TRENDING_CACHE) {
     try {
@@ -315,36 +351,56 @@ async function loadCandidatePool(env, now) {
       console.warn('[newstally-api] recommendation KV read failed', error?.message || 'unknown error');
     }
   }
-
   if (!rows) {
-    const result = await env.DB.prepare(
+    const since = now - 30 * 24 * 60 * 60 * 1000;
+    const categorySeeds = [
+      'National', 'World', 'Business', 'Technology', 'Sports', 'Cricket',
+      'Politics', 'Entertainment', 'Health', 'Education', 'Science', 'General',
+    ];
+    const statements = categorySeeds.map((category) => env.DB.prepare(
+      'SELECT * FROM articles INDEXED BY idx_articles_category_feed_cursor ' +
+      'WHERE LOWER(category) = LOWER(?) AND saved_at_ms >= ? AND title IS NOT NULL AND TRIM(title) <> ? ' +
+      'ORDER BY saved_at_ms DESC, collection ASC, fid ASC LIMIT 10'
+    ).bind(category, since, ''));
+    statements.push(env.DB.prepare(
       'SELECT * FROM articles INDEXED BY idx_articles_saved_feed_cursor_covering ' +
-      'WHERE saved_at_ms IS NOT NULL AND saved_at_ms >= ? AND title IS NOT NULL AND TRIM(title) <> ? ' +
-      'ORDER BY saved_at_ms DESC, collection ASC, fid ASC LIMIT ?'
-    ).bind(now - 30 * 24 * 60 * 60 * 1000, '', CANDIDATE_LIMIT).all();
-    rows = result.results || [];
-    if (env.TRENDING_CACHE) {
-      try {
-        await env.TRENDING_CACHE.put(kvKey, JSON.stringify(rows), { expirationTtl: 300 });
-      } catch (error) {
-        console.warn('[newstally-api] recommendation KV write failed', error?.message || 'unknown error');
+      'WHERE saved_at_ms >= ? AND title IS NOT NULL AND TRIM(title) <> ? ' +
+      'ORDER BY saved_at_ms DESC, collection ASC, fid ASC LIMIT 40'
+    ).bind(since, ''));
+    statements.push(env.DB.prepare(
+      'SELECT * FROM articles INDEXED BY idx_articles_breaking_feed ' +
+      'WHERE is_breaking = 1 AND (breaking_until_ms IS NULL OR breaking_until_ms > ?) ' +
+      'AND title IS NOT NULL AND TRIM(title) <> ? ORDER BY saved_at_ms DESC LIMIT 20'
+    ).bind(now, ''));
+
+    const batches = await env.DB.batch(statements);
+    const merged = new Map();
+    for (const batch of batches) {
+      for (const row of batch.results || []) {
+        if (!row?.fid || !row?.collection) continue;
+        merged.set(String(row.collection) + ':' + String(row.fid), row);
       }
     }
+    rows = [...merged.values()]
+      .sort((a, b) => Number(b.saved_at_ms || 0) - Number(a.saved_at_ms || 0))
+      .slice(0, CANDIDATE_LIMIT);
+    if (env.TRENDING_CACHE) {
+      try { await env.TRENDING_CACHE.put(kvKey, JSON.stringify(rows), { expirationTtl: 300 }); }
+      catch (error) { console.warn('[newstally-api] recommendation KV write failed', error?.message || 'unknown error'); }
+    }
   }
-
   await edge.put(edgeKey, new Response(JSON.stringify(rows), {
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=60' },
   }));
   return rows;
 }
-
 async function handleRecommendationFeed(request, env, userId, url) {
   const surface = String(url.searchParams.get('surface') || '').toUpperCase();
   if (surface !== 'FOR_YOU' && surface !== 'NTQUICK') return responseJson({ error: 'invalid recommendation surface' }, 400);
   const limit = boundedInteger(url.searchParams.get('limit'), surface === 'NTQUICK' ? 20 : 51, 51) || 1;
   const cursorRaw = url.searchParams.get('cursor') || '';
-  const offsetMatch = cursorRaw.match(/^offset:(\\d+)$/);
-  const offset = offsetMatch ? boundedInteger(offsetMatch[1], 0, 120) : 0;
+  const offsetMatch = cursorRaw.match(/^offset:(\d+)$/);
+  const offset = offsetMatch ? boundedInteger(offsetMatch[1], 0, 220) : 0;
   const now = Date.now();
 
   // One compact indexed row read supplies the complete learned profile. This
@@ -424,8 +480,8 @@ async function refreshUserRecommendationSnapshot(env, userId, surface) {
   await env.DB.prepare(
     'UPDATE nt_recommendation_state SET ' +
     'interest_profile_json = COALESCE((' +
-      'SELECT json_group_array(json_object(\'interest_type\', interest_type, \'interest_key\', interest_key, \'score\', score)) ' +
-      'FROM (SELECT interest_type, interest_key, score FROM nt_recommendation_interests ' +
+      'SELECT json_group_array(json_object(\'interest_type\', interest_type, \'interest_key\', interest_key, \'score\', score, \'is_explicit\', is_explicit, \'last_event_ms\', last_event_ms)) ' +
+      'FROM (SELECT interest_type, interest_key, score, is_explicit, last_event_ms FROM nt_recommendation_interests ' +
       'WHERE user_id = ? AND surface = ? ORDER BY score DESC LIMIT 80)' +
     '), \'[]\'), ' +
     'blocked_content_ids_json = COALESCE((' +
@@ -465,7 +521,7 @@ async function handleRecommendationEvents(request, env, userId) {
   const placeholders = contentIds.map(() => '?').join(',');
   const rowsResult = await env.DB.prepare(
     'SELECT fid, collection, title, category, hashtags, seo_keywords FROM articles WHERE fid IN (' +
-    placeholders + ') LIMIT 10'
+    placeholders + ')'
   ).bind(...contentIds).all();
   const articleById = new Map();
   for (const row of rowsResult.results || []) articleById.set(articleIdForRow(row), row);
@@ -475,12 +531,13 @@ async function handleRecommendationEvents(request, env, userId) {
     const article = articleById.get(event.contentId);
     if (!article) continue;
     const age = Math.max(0, Date.now() - event.occurredAt);
-    const decay = Math.max(0.15, Math.exp(-age / (30 * 24 * 60 * 60 * 1000)));
+    const decay = Math.max(0.15, Math.exp(-age / (45 * 24 * 60 * 60 * 1000)));
     accepted.push({
       ...event,
       weight: event.weight * decay,
       category: String(article.category || '').slice(0, 80),
       topicKeys: normalizeTopics(article),
+      entityKeys: normalizeEntities(article),
     });
   }
   if (!accepted.length) return responseJson({ accepted: 0, ignored: events.length }, 200);
@@ -488,10 +545,10 @@ async function handleRecommendationEvents(request, env, userId) {
   const values = [];
   const bindings = [];
   for (const event of accepted) {
-    values.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)');
+    values.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)');
     bindings.push(
       event.eventId, userId, event.surface, event.contentId, event.type,
-      event.durationMs, event.category, JSON.stringify(event.topicKeys),
+      event.durationMs, event.category, JSON.stringify(event.topicKeys), JSON.stringify(event.entityKeys),
       event.weight, event.occurredAt, Date.now(),
     );
   }
@@ -499,7 +556,7 @@ async function handleRecommendationEvents(request, env, userId) {
   const statements = [
     env.DB.prepare(
       'INSERT OR IGNORE INTO nt_recommendation_events ' +
-      '(event_id, user_id, surface, content_id, event_type, duration_ms, category, topic_keys, weight, occurred_at_ms, created_at_ms, applied) ' +
+      '(event_id, user_id, surface, content_id, event_type, duration_ms, category, topic_keys, entity_keys, weight, occurred_at_ms, created_at_ms, applied) ' +
       'VALUES ' + values.join(', ')
     ).bind(...bindings),
   ];
@@ -516,7 +573,7 @@ async function handleRecommendationEvents(request, env, userId) {
       'FROM nt_recommendation_events WHERE user_id = ? AND surface = ? AND applied = 0 AND category <> ? ' +
       'GROUP BY user_id, surface, category ' +
       'ON CONFLICT(user_id, surface, interest_type, interest_key) DO UPDATE SET ' +
-      'score = MAX(0, MIN(100, nt_recommendation_interests.score * 0.985 + excluded.score - 50)), ' +
+      'score = CASE WHEN nt_recommendation_interests.is_explicit = 1 THEN nt_recommendation_interests.score ELSE MAX(0, MIN(100, nt_recommendation_interests.score * 0.985 + excluded.score - 50)) END, ' +
       'positive_events = nt_recommendation_interests.positive_events + excluded.positive_events, ' +
       'negative_events = nt_recommendation_interests.negative_events + excluded.negative_events, ' +
       'last_event_ms = MAX(nt_recommendation_interests.last_event_ms, excluded.last_event_ms), updated_at_ms = excluded.updated_at_ms'
@@ -531,7 +588,23 @@ async function handleRecommendationEvents(request, env, userId) {
       'WHERE e.user_id = ? AND e.surface = ? AND e.applied = 0 ' +
       'GROUP BY e.user_id, e.surface, j.value ' +
       'ON CONFLICT(user_id, surface, interest_type, interest_key) DO UPDATE SET ' +
-      'score = MAX(0, MIN(100, nt_recommendation_interests.score * 0.985 + excluded.score - 50)), ' +
+      'score = CASE WHEN nt_recommendation_interests.is_explicit = 1 THEN nt_recommendation_interests.score ELSE MAX(0, MIN(100, nt_recommendation_interests.score * 0.985 + excluded.score - 50)) END, ' +
+      'positive_events = nt_recommendation_interests.positive_events + excluded.positive_events, ' +
+      'negative_events = nt_recommendation_interests.negative_events + excluded.negative_events, ' +
+      'last_event_ms = MAX(nt_recommendation_interests.last_event_ms, excluded.last_event_ms), updated_at_ms = excluded.updated_at_ms'
+    ).bind(Date.now(), userId, surface));
+
+    statements.push(env.DB.prepare(
+      'INSERT INTO nt_recommendation_interests ' +
+      '(user_id, surface, interest_type, interest_key, score, positive_events, negative_events, last_event_ms, updated_at_ms) ' +
+      'SELECT e.user_id, e.surface, \'entity\', j.value, MAX(0, MIN(100, 50 + SUM(e.weight) * 1.8)), ' +
+      'SUM(CASE WHEN e.weight > 0 THEN 1 ELSE 0 END), SUM(CASE WHEN e.weight < 0 THEN 1 ELSE 0 END), ' +
+      'MAX(e.occurred_at_ms), ? FROM nt_recommendation_events e, json_each(e.entity_keys) j ' +
+      'WHERE e.user_id = ? AND e.surface = ? AND e.applied = 0 ' +
+      'GROUP BY e.user_id, e.surface, j.value ' +
+      'ON CONFLICT(user_id, surface, interest_type, interest_key) DO UPDATE SET ' +
+      'score = CASE WHEN nt_recommendation_interests.is_explicit = 1 THEN nt_recommendation_interests.score ' +
+      'ELSE MAX(0, MIN(100, nt_recommendation_interests.score * 0.985 + excluded.score - 50)) END, ' +
       'positive_events = nt_recommendation_interests.positive_events + excluded.positive_events, ' +
       'negative_events = nt_recommendation_interests.negative_events + excluded.negative_events, ' +
       'last_event_ms = MAX(nt_recommendation_interests.last_event_ms, excluded.last_event_ms), updated_at_ms = excluded.updated_at_ms'
@@ -595,12 +668,12 @@ async function handleRecommendationPreferences(request, env, userId) {
       'profile_version = nt_recommendation_state.profile_version + 1, updated_at_ms = excluded.updated_at_ms'
     ).bind(userId, surface, action === 'pause' ? 1 : 0, now).run();
   } else if (action === 'follow' || action === 'unfollow') {
-    if (!interestKey || !['category', 'topic'].includes(interestType)) return responseJson({ error: 'interest key and type are required' }, 400);
+    if (!interestKey || !['category', 'topic', 'entity'].includes(interestType)) return responseJson({ error: 'interest key and type are required' }, 400);
     if (action === 'follow') {
       await env.DB.prepare(
-        'INSERT INTO nt_recommendation_interests (user_id, surface, interest_type, interest_key, score, positive_events, negative_events, last_event_ms, updated_at_ms) ' +
-        'VALUES (?, ?, ?, ?, 100, 1, 0, ?, ?) ON CONFLICT(user_id, surface, interest_type, interest_key) DO UPDATE SET ' +
-        'score = 100, positive_events = nt_recommendation_interests.positive_events + 1, last_event_ms = excluded.last_event_ms, updated_at_ms = excluded.updated_at_ms'
+        'INSERT INTO nt_recommendation_interests (user_id, surface, interest_type, interest_key, score, positive_events, negative_events, last_event_ms, updated_at_ms, is_explicit) ' +
+        'VALUES (?, ?, ?, ?, 100, 1, 0, ?, ?, 1) ON CONFLICT(user_id, surface, interest_type, interest_key) DO UPDATE SET ' +
+        'score = 100, is_explicit = 1, positive_events = nt_recommendation_interests.positive_events + 1, last_event_ms = excluded.last_event_ms, updated_at_ms = excluded.updated_at_ms'
       ).bind(userId, surface, interestType, interestKey.toLowerCase(), now, now).run();
     } else {
       await env.DB.prepare(
@@ -612,12 +685,30 @@ async function handleRecommendationPreferences(request, env, userId) {
       'VALUES (?, ?, 0, 1, ?) ON CONFLICT(user_id, surface) DO UPDATE SET profile_version = profile_version + 1, updated_at_ms = excluded.updated_at_ms'
     ).bind(userId, surface, now).run();
     await refreshUserRecommendationSnapshot(env, userId, surface);
+  } else if (action === 'mute_interest') {
+    if (!interestKey || !['category', 'topic', 'entity'].includes(interestType)) return responseJson({ error: 'interest key and type are required' }, 400);
+    await env.DB.prepare(
+      'INSERT INTO nt_recommendation_interests (user_id, surface, interest_type, interest_key, score, positive_events, negative_events, last_event_ms, updated_at_ms, is_explicit) ' +
+      'VALUES (?, ?, ?, ?, 0, 0, 1, ?, ?, 1) ON CONFLICT(user_id, surface, interest_type, interest_key) DO UPDATE SET ' +
+      'score = 0, is_explicit = 1, negative_events = nt_recommendation_interests.negative_events + 1, last_event_ms = excluded.last_event_ms, updated_at_ms = excluded.updated_at_ms'
+    ).bind(userId, surface, interestType, interestKey.toLowerCase(), now, now).run();
+    await env.DB.prepare(
+      'INSERT INTO nt_recommendation_state (user_id, surface, paused, profile_version, updated_at_ms) ' +
+      'VALUES (?, ?, 0, 1, ?) ON CONFLICT(user_id, surface) DO UPDATE SET profile_version = profile_version + 1, updated_at_ms = excluded.updated_at_ms'
+    ).bind(userId, surface, now).run();
+    await refreshUserRecommendationSnapshot(env, userId, surface);
   } else if (action === 'not_interested') {
     if (!contentId) return responseJson({ error: 'content id is required' }, 400);
     await env.DB.prepare(
       'INSERT INTO nt_recommendation_feedback (user_id, surface, content_id, feedback, created_at_ms) VALUES (?, ?, ?, ?, ?) ' +
       'ON CONFLICT(user_id, surface, content_id) DO UPDATE SET feedback = excluded.feedback, created_at_ms = excluded.created_at_ms'
     ).bind(userId, surface, contentId, 'NOT_INTERESTED', now).run();
+    await env.DB.prepare(
+      'INSERT INTO nt_recommendation_state (user_id, surface, paused, profile_version, updated_at_ms) ' +
+      'VALUES (?, ?, 0, 1, ?) ON CONFLICT(user_id, surface) DO UPDATE SET profile_version = profile_version + 1, updated_at_ms = excluded.updated_at_ms'
+    ).bind(userId, surface, now).run();
+    await refreshUserRecommendationSnapshot(env, userId, surface);
+
     await env.DB.prepare(
       'INSERT INTO nt_recommendation_state (user_id, surface, paused, profile_version, updated_at_ms) ' +
       'VALUES (?, ?, 0, 1, ?) ON CONFLICT(user_id, surface) DO UPDATE SET profile_version = profile_version + 1, updated_at_ms = excluded.updated_at_ms'
