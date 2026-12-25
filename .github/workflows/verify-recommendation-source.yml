@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - ".verify-recommendation-trigger"
+      - ".verify-recommendation-trigger-v2"
   workflow_dispatch:
     inputs:
       source_ref:
@@ -65,8 +66,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle cache
+      - name: Set up Gradle 9.6 and cache
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
 
       - name: Verify Worker source and migration
         run: |
@@ -88,8 +91,7 @@ jobs:
         working-directory: ${{ runner.temp }}/newstally-recommendation-verify/native-android
         run: |
           set -euo pipefail
-          chmod +x ./gradlew
-          ./gradlew --no-daemon :app:testDebugUnitTest :app:compileDebugKotlin
+          gradle --no-daemon --max-workers=2 --stacktrace --console=plain :app:testDebugUnitTest :app:compileDebugKotlin
 
       - name: Report verification status
         if: always()
