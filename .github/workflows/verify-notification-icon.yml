@@ -7,6 +7,7 @@ on:
     paths:
       - patches/android-notification-nt-icon-20261225/**
       - scripts/repair-missing-static-translation-delimiter.py
+      - scripts/repair-splash-and-notification-display.py
       - .github/workflows/verify-notification-icon.yml
 
 permissions:
@@ -90,9 +91,17 @@ jobs:
           PATCH="$GITHUB_WORKSPACE/patches/android-notification-nt-icon-20261225/native-android/app/src/main/res/drawable/ic_notification.xml"
           TARGET="native-android/app/src/main/res/drawable/ic_notification.xml"
           test -s "$PATCH"
+          grep -Fq 'com.google.firebase.messaging.default_notification_icon' native-android/app/src/main/AndroidManifest.xml
+          grep -Fq 'android:resource="@drawable/ic_notification"' native-android/app/src/main/AndroidManifest.xml
+          grep -Fq '@drawable/newstally_splash_logo' native-android/app/src/main/res/values/themes.xml
+          test -s native-android/app/src/main/res/drawable-nodpi/newstally_wordmark.png
+          grep -Fq 'android:drawable="@drawable/newstally_wordmark"' native-android/app/src/main/res/drawable/newstally_splash_logo.xml
+          grep -Fq '.bigText(title)' native-android/app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt
+          grep -Fq '.setSmallIcon(R.drawable.ic_notification)' native-android/app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt
           mkdir -p "$(dirname "$TARGET")"
           cp "$PATCH" "$TARGET"
           python3 "$GITHUB_WORKSPACE/scripts/repair-missing-static-translation-delimiter.py" native-android/app/src/main/java/in/newstally/app/ui/NativeStaticTranslations.kt
+          python3 "$GITHUB_WORKSPACE/scripts/repair-splash-and-notification-display.py" native-android
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           from pathlib import Path
@@ -170,7 +179,7 @@ jobs:
           cd "$SOURCE_DIR"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add native-android/app/src/main/res/drawable/ic_notification.xml native-android/app/src/main/java/in/newstally/app/ui/NativeStaticTranslations.kt
+          git add native-android/app/src/main/res/drawable/ic_notification.xml native-android/app/src/main/java/in/newstally/app/ui/NativeStaticTranslations.kt native-android/app/src/main/AndroidManifest.xml native-android/app/src/main/res/values/themes.xml native-android/app/src/main/res/drawable/newstally_splash_logo.xml native-android/app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt
           if git diff --cached --quiet; then
             echo "Notification icon already matches the staged public patch."
           else
