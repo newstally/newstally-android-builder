@@ -50,15 +50,18 @@ const ntQuickInterest = [
 
 const forYou = rankCandidates(rows, forYouInterest, new Set(), "FOR_YOU", now);
 const ntQuick = rankCandidates(rows, ntQuickInterest, new Set(), "NTQUICK", now);
-assert.equal(forYou[0].item.category, "Cricket", "For You must prioritise explicit cricket interest");
-assert.equal(ntQuick[0].item.category, "Technology", "NTquick must use its own technology profile");
+const regularForYou = forYou.filter((entry) => !entry.item.isBreaking);
+assert.equal(regularForYou[0].item.category, "Cricket", "For You must prioritise explicit cricket interest after protected breaking news");
+const regularNtQuick = ntQuick.filter((entry) => !entry.item.isBreaking);
+assert.equal(regularNtQuick[0].item.category, "Technology", "NTquick must use its own technology profile after protected breaking news");
 assert.notEqual(forYou[0].item.id, ntQuick[0].item.id, "The two surfaces must be able to rank differently");
 
 const bcciProfile = [
   { interest_type: "entity", interest_key: "bcci", score: 100, is_explicit: 1, last_event_ms: now },
 ];
 const entityRanked = rankCandidates(rows, bcciProfile, new Set(), "FOR_YOU", now);
-assert.equal(entityRanked[0].item.id, "bcci-1", "An explicit entity interest must influence ranking");
+const regularEntityRanked = entityRanked.filter((entry) => !entry.item.isBreaking);
+assert.equal(regularEntityRanked[0].item.id, "bcci-1", "An explicit entity interest must influence ranking after protected breaking news");
 
 const coldStart = rankCandidates(rows, [], new Set(), "FOR_YOU", now);
 assert.ok(coldStart.length > 0, "Cold start must use real candidate rows");
