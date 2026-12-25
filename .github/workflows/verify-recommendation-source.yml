@@ -7,12 +7,13 @@ on:
     paths:
       - ".verify-recommendation-trigger"
       - ".verify-recommendation-trigger-v2"
+      - ".verify-recommendation-trigger-v3"
   workflow_dispatch:
     inputs:
       source_ref:
         description: Private source feature branch to verify
         required: true
-        default: feature/personalized-recommendations-20261225
+        default: feature/personalized-recommendations-v2-20261225
         type: string
 
 permissions:
@@ -43,7 +44,7 @@ jobs:
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
             SOURCE_REF="${INPUT_SOURCE_REF}"
           else
-            SOURCE_REF="$(sed -n 's/^source_ref=//p' .verify-recommendation-trigger | head -n1)"
+            SOURCE_REF="$(sed -n 's/^source_ref=//p' .verify-recommendation-trigger-v3 | head -n1)"
           fi
           [[ "$SOURCE_REF" =~ ^feature/[A-Za-z0-9._/-]+$ ]] || { echo "::error::Expected a feature/* source ref"; exit 1; }
           echo "source_ref=$SOURCE_REF" >> "$GITHUB_OUTPUT"
@@ -83,7 +84,11 @@ jobs:
           names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
           expected = {"nt_recommendation_state", "nt_recommendation_interests", "nt_recommendation_events", "nt_recommendation_feedback"}
           assert expected <= names, "Recommendation migration incomplete: " + repr(expected - names)
-          print("D1 migration syntax verified.")
+          interest_columns = {row[1] for row in conn.execute("PRAGMA table_info(nt_recommendation_interests)")}
+          event_columns = {row[1] for row in conn.execute("PRAGMA table_info(nt_recommendation_events)")}
+          assert {"is_explicit"} <= interest_columns, "Explicit interests column missing"
+          assert {"entity_keys"} <= event_columns, "Entity event column missing"
+          print("D1 migration syntax, entity signal and explicit preference columns verified.")
           PY
           grep -q 'TRENDING_CACHE' "$SOURCE_DIR/workers/newstally-api/wrangler.jsonc"
 
