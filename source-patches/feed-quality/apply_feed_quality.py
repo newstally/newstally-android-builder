@@ -523,8 +523,8 @@ def patch_home():
     t = once(t, anchor, insert, "deduplicated section datasets")
     # Non-personalized category pages suppress locally read items; All remains identical.
     t = once(t,
-        '            articles.isEmpty() -> EmptyState(\n',
-        '            visibleArticles.isEmpty() -> EmptyState(\n',
+        '                onLoadMore = ::loadMore,\n            )\n            articles.isEmpty() -> EmptyState(\n',
+        '                onLoadMore = ::loadMore,\n            )\n            visibleArticles.isEmpty() -> EmptyState(\n',
         "category caught-up state uses unseen articles")
     t = once(t,
         '                    HeroArticleCard(articles.first(), onArticle)\n',
