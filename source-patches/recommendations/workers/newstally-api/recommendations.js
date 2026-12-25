@@ -261,7 +261,7 @@ function similarDevelopingStory(left, right) {
   return union > 0 && intersection / union >= 0.82;
 }
 
-function rankCandidates(rows, interestRows, blockedIds, surface, now) {
+export function rankCandidates(rows, interestRows, blockedIds, surface, now) {
   const categoryScores = new Map(), topicScores = new Map(), entityScores = new Map();
   for (const item of interestRows) {
     const key = String(item.interest_key || '').toLowerCase();
