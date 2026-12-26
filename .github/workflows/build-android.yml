@@ -212,6 +212,40 @@ jobs:
           find "$APP/java" -type f \( -iname '*AutheNT*' -o -iname '*Autofill*' -o -iname '*Vault*' \) -delete
           find "$APP/res" -type f \( -iname '*authent*' -o -iname '*autofill*' -o -iname '*vault*' \) -delete
           find app/src/test -type f \( -iname '*AutheNT*' -o -iname '*Autofill*' -o -iname '*Vault*' \) -delete 2>/dev/null || true
+          # Remove the retired vault from every navigation entry point too.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt")
+          source = path.read_text(encoding="utf-8")
+          changes = [
+              ("PROFILE, AUTHENT, DAYBOOK", "PROFILE, DAYBOOK", "retired tab enum"),
+              (" || tab == AppTab.AUTHENT", "", "retired tab selection"),
+              ("""                    if (Build.VERSION.SDK_INT >= 35) {
+                                  NavigationDrawerItem(
+                                      modifier = Modifier.heightIn(min = 48.dp),
+                                      shape = CircleShape,
+                                      colors = drawerItemColors,
+                                      label = { NTText("autheNT Password Manager", style = MaterialTheme.typography.bodyMedium) },
+                                      selected = tab == AppTab.AUTHENT,
+                                      onClick = { navigateTo(AppTab.AUTHENT) },
+                                      icon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                                  )
+                              }
+          """, "", "retired drawer item"),
+              ("                        AppTab.AUTHENT -> NativeAutheNTVaultScreen(activity) { tab = AppTab.PROFILE }\n", "", "retired screen route"),
+              ("                                    \"authent\" -> if (Build.VERSION.SDK_INT >= 35) tab = AppTab.AUTHENT else tab = AppTab.PROFILE\n", "", "retired deep link"),
+          ]
+          for old, new, label in changes:
+              count = source.count(old)
+              if count != 1 and label not in ("retired tab selection",):
+                  raise SystemExit(f"{label}: expected one source anchor, found {count}.")
+              if count:
+                  source = source.replace(old, new)
+          if "AppTab.AUTHENT" in source or "NativeAutheNTVaultScreen" in source or "autheNT Password Manager" in source:
+              raise SystemExit("The Android application still references the retired autheNT vault.")
+          path.write_text(source, encoding="utf-8")
+          print("Removed the retired autheNT drawer entry, tab, deep link and screen route.")
+          PY
           # The app must not register an Autofill provider or expose a vault UI.
           if grep -RniE 'AutheNT(Autofill|Vault|Csv)|NativeAutheNTVaultScreen|autheNT Password Manager|BIND_AUTOFILL_SERVICE|authent_autofill_service' "$APP" --include='*.kt' --include='*.xml'; then
             echo "::error::Retired autheNT vault/Autofill references remain in the native app source."
