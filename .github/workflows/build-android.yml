@@ -941,7 +941,11 @@ jobs:
           REPOSITORY="app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt"
           SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
           MANIFEST="app/src/main/AndroidManifest.xml"
-          grep -Fq 'visibleTrending.forEachIndexed { index, article -> TrendingRailCard(article, index + 1, ::openHomeArticle) }' "$APP_UI"
+          if ! grep -Fq 'visibleTrending.forEachIndexed { index, article -> TrendingRailCard(article, index + 1, ::openHomeArticle) }' "$APP_UI" \
+            && ! grep -Fq 'uniqueTrending.forEachIndexed { index, article -> TrendingRailCard(article, index + 1, onArticle) }' "$APP_UI"; then
+            echo "::error::The numbered Trending 10 rail is missing."
+            exit 1
+          fi
           grep -Fq 'HomeTop50Module(' "$APP_UI"
           grep -Fq 'repository.discoveryFeed("top50", 50)' "$APP_UI"
           grep -Fq 'repository.discoveryFeed("editors-choice", 5)' "$APP_UI"
