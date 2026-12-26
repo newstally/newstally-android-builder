@@ -252,19 +252,26 @@ jobs:
           # Remove the retired Profile Security group using its exact source block.
           profile_path = Path("app/src/main/java/in/newstally/app/ui/NativeProfileHub.kt")
           profile = profile_path.read_text(encoding="utf-8")
-          old_profile = """        if (Build.VERSION.SDK_INT >= 35) {
-                      ProfileHubGroup(
-                          title = "Security",
-                          links = listOf(
-                              ProfileHubLink("autheNT Password Manager", "Encrypted passwords stored only on this device", Icons.Default.Lock, Color(0xFF1A73E8), "authent"),
-                          ),
-                          onOpen = onOpen,
-                      )
-                  }
-          """
-          if profile.count(old_profile) != 1:
+          profile_lines = profile.splitlines(keepends=True)
+          profile_clean = []
+          profile_removed = 0
+          index = 0
+          while index < len(profile_lines):
+              line = profile_lines[index]
+              if line.strip() == "if (Build.VERSION.SDK_INT >= 35) {" and any('title = "Security"' in item for item in profile_lines[index:index + 10]):
+                  profile_removed += 1
+                  index += 1
+                  while index < len(profile_lines):
+                      if profile_lines[index].strip() == "}" and len(profile_lines[index]) - len(profile_lines[index].lstrip()) == 8:
+                          index += 1
+                          break
+                      index += 1
+                  continue
+              profile_clean.append(line)
+              index += 1
+          if profile_removed != 1:
               raise SystemExit("Could not find the retired autheNT Security section in Profile hub.")
-          profile_path.write_text(profile.replace(old_profile, "", 1), encoding="utf-8")
+          profile_path.write_text("".join(profile_clean), encoding="utf-8")
 
           # Remove the retired Discovery menu entry and its explanatory copy.
           discovery_path = Path("app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt")
