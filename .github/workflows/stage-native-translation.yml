@@ -15,7 +15,6 @@ on:
         type: string
 permissions:
   contents: read
-  pull-requests: write
 concurrency:
   group: newstally-native-translation-stage
   cancel-in-progress: false
@@ -83,10 +82,9 @@ jobs:
         run: |
           set -euo pipefail
           gradle --no-daemon --max-workers=2 --stacktrace --console=plain :app:testDebugUnitTest :app:assembleDebug
-      - name: Stage verified Kotlin changes in a private source branch and open PR
+      - name: Stage verified Kotlin changes in a private source branch
         env:
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
-          GH_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
         run: |
           set -euo pipefail
           git -C "$SOURCE_DIR" config user.name "github-actions[bot]"
@@ -101,13 +99,7 @@ jobs:
           git -C "$SOURCE_DIR" commit -m "feat(android): add NewsTally Hindi article translation"
           AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
           git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" push --force origin HEAD:refs/heads/feature/native-article-translation
-          gh pr view feature/native-article-translation --repo newstally/newstallyv1 >/dev/null 2>&1 || \
-            gh pr create --repo newstally/newstallyv1 \
-              --base "$SOURCE_REF" \
-              --head newstally:feature/native-article-translation \
-              --title "Add Hindi translation to native NewsTally article reader" \
-              --body "This PR was staged through the public Android builder pipeline. It adds an on-demand Hindi reader selector that fetches the same private-B2-backed translation record as the website, uses the Hindi text in the native reader and Hindi TTS, and keeps Live News unchanged. The workflow ran native unit tests and a debug compile only; it did not sign or publish an APK, update private main, or deploy the site."
-          echo "Native translation source staged in private PR; no APK release was published."
+          echo "Verified Kotlin source staged in private branch feature/native-article-translation. PR creation is handled separately; no APK release was published."
       - name: Remove temporary native source checkout
         if: always()
         run: rm -rf "$RUNNER_TEMP/newstally-native-translation"
