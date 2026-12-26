@@ -209,9 +209,9 @@ jobs:
           set -euo pipefail
           APP="app/src/main"
           # Remove the retired password-vault and Autofill implementation from this native build.
-          find "$APP/java" -type f \\( -iname '*AutheNT*' -o -iname '*Autofill*' -o -iname '*Vault*' \\) -delete
-          find "$APP/res" -type f \\( -iname '*authent*' -o -iname '*autofill*' -o -iname '*vault*' \\) -delete
-          find app/src/test -type f \\( -iname '*AutheNT*' -o -iname '*Autofill*' -o -iname '*Vault*' \\) -delete 2>/dev/null || true
+          find "$APP/java" -type f \( -iname '*AutheNT*' -o -iname '*Autofill*' -o -iname '*Vault*' \) -delete
+          find "$APP/res" -type f \( -iname '*authent*' -o -iname '*autofill*' -o -iname '*vault*' \) -delete
+          find app/src/test -type f \( -iname '*AutheNT*' -o -iname '*Autofill*' -o -iname '*Vault*' \) -delete 2>/dev/null || true
           # The app must not register an Autofill provider or expose a vault UI.
           if grep -RniE 'AutheNT(Autofill|Vault|Csv)|NativeAutheNTVaultScreen|autheNT Password Manager|BIND_AUTOFILL_SERVICE|authent_autofill_service' "$APP" --include='*.kt' --include='*.xml'; then
             echo "::error::Retired autheNT vault/Autofill references remain in the native app source."
