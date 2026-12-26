@@ -219,6 +219,37 @@ jobs:
           fi
           echo "Verified: autheNT password vault, Autofill service, resources and tests are removed from this APK build. Firebase Google/email sign-in is untouched."
           
+      - name: Default the complete article to Hindi when app language is Hindi
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+
+          path = Path("app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt")
+          source = path.read_text(encoding="utf-8")
+          old = '    var translationLanguage by remember(selected?.id) { mutableStateOf("original") }'
+          new = (
+              '    val articleLanguage = LocalNewsTallyLanguageCode.current\n'
+              '    var translationLanguage by remember(selected?.id, articleLanguage) { '
+              'mutableStateOf(if (articleLanguage == "hi") "hin" else "original") }'
+          )
+          if source.count(old) != 1:
+              raise SystemExit("Expected exactly one article-language selector state.")
+          source = source.replace(old, new, 1)
+          duplicate = '    val articleLanguage = LocalNewsTallyLanguageCode.current'
+          first = source.find(duplicate)
+          second = source.find(duplicate, first + len(duplicate))
+          if first < 0 or second < 0:
+              raise SystemExit("Could not relocate the article-language state safely.")
+          source = source[:second] + source[second + len(duplicate):]
+          path.write_text(source, encoding="utf-8")
+          print("Verified: Hindi app language defaults the full article reader to the cached Hindi Worker translation.")
+          PY
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          grep -Fq 'remember(selected?.id, articleLanguage)' "$APP_UI"
+          grep -Fq 'if (articleLanguage == "hi") "hin" else "original"' "$APP_UI"
+
       - name: Verify WorkManager startup recovery wiring
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
