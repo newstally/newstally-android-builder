@@ -82,8 +82,7 @@ jobs:
         working-directory: ${{ runner.temp }}/newstally-native-translation/native-android
         run: |
           set -euo pipefail
-          chmod +x ./gradlew
-          ./gradlew --no-daemon testDebugUnitTest assembleDebug
+          gradle --no-daemon --max-workers=2 --stacktrace --console=plain :app:testDebugUnitTest :app:assembleDebug
       - name: Stage verified Kotlin changes in a private source branch and open PR
         env:
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
