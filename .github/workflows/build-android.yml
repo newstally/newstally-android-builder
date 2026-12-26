@@ -138,7 +138,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import re
           from pathlib import Path
 
           res = Path("app/src/main/res")
@@ -231,10 +230,23 @@ jobs:
                   raise SystemExit(f"{label}: expected one source anchor, found {count}.")
               if count:
                   source = source.replace(old, new)
-          drawer_pattern = re.compile(r"(?m)^[ \\t]*if \\(Build\\.VERSION\\.SDK_INT >= 35\\) \\{\\n.*?^[ \\t]*\\}\\n")
-          source, removed_drawer = re.subn(drawer_pattern, "", source, count=1)
-          if removed_drawer != 1:
+          lines = source.splitlines(keepends=True)
+          output = []
+          skipping_drawer = False
+          removed_drawer = 0
+          for line in lines:
+              if not skipping_drawer and line.strip() == "if (Build.VERSION.SDK_INT >= 35) {":
+                  skipping_drawer = True
+                  removed_drawer += 1
+                  continue
+              if skipping_drawer:
+                  if line.strip() == "}":
+                      skipping_drawer = False
+                  continue
+              output.append(line)
+          if removed_drawer != 1 or skipping_drawer:
               raise SystemExit("Could not remove the retired API-35 vault drawer item.")
+          source = "".join(output)
           if "AppTab.AUTHENT" in source or "NativeAutheNTVaultScreen" in source or "autheNT Password Manager" in source:
               raise SystemExit("The Android application still references the retired autheNT vault.")
           path.write_text(source, encoding="utf-8")
