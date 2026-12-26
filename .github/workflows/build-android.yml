@@ -220,22 +220,30 @@ jobs:
           test -s "$AUTOFILL"
           test -s "$UNLOCK"
           test -s "$VAULT_UI"
-          grep -Fq 'noBackupFilesDir' "$STORE"
-          grep -Fq 'AES-256-GCM' "$STORE"
-          grep -Fq 'PBKDF2-HMAC-SHA256' "$STORE"
-          grep -Fq 'KDF_ITERATIONS = 600_000' "$STORE"
-          grep -Fq 'AutheNTVaultStore' "$VAULT_UI"
-          grep -Fq 'AutheNTCsv.parse' "$VAULT_UI"
-          grep -Fq 'AutheNTCsv.merge' "$VAULT_UI"
-          grep -Fq 'AutheNTCsv.export' "$VAULT_UI"
-          grep -Fq 'Build.VERSION.SDK_INT >= 35' "$VAULT_UI"
-          grep -Fq 'tab == AppTab.AUTHENT' "$APP_UI"
-          grep -Fq 'NativeAutheNTVaultScreen(activity)' "$APP_UI"
-          grep -Fq 'autheNT Password Manager' "$APP_UI"
-          grep -Fq 'autheNT Password Manager' "$PROFILE_HUB"
-          grep -Fq 'AutheNTAutofillService' "$MANIFEST"
-          grep -Fq 'AutheNTAutofillUnlockActivity' "$MANIFEST"
-          grep -Fq 'BIND_AUTOFILL_SERVICE' "$MANIFEST"
+          require_contains() {
+            local file="$1" marker="$2" label="$3"
+            if ! grep -Fq -- "$marker" "$file"; then
+              echo "::error::Vault preflight missing required marker: $label ($file)"
+              exit 1
+            fi
+            echo "Verified vault preflight: $label"
+          }
+          require_contains "$STORE" 'noBackupFilesDir' 'local no-backup storage'
+          require_contains "$STORE" 'AES-256-GCM' 'AES-256-GCM encryption'
+          require_contains "$STORE" 'PBKDF2-HMAC-SHA256' 'PBKDF2-HMAC-SHA256 key derivation'
+          require_contains "$STORE" 'KDF_ITERATIONS = 600_000' '600,000 KDF iterations'
+          require_contains "$VAULT_UI" 'AutheNTVaultStore' 'vault storage integration'
+          require_contains "$VAULT_UI" 'AutheNTCsv.parse' 'CSV parsing'
+          require_contains "$VAULT_UI" 'AutheNTCsv.merge' 'CSV merge'
+          require_contains "$VAULT_UI" 'AutheNTCsv.export' 'CSV export'
+          require_contains "$VAULT_UI" 'Build.VERSION.SDK_INT >= 35' 'Android 15+ gate'
+          require_contains "$APP_UI" 'tab == AppTab.AUTHENT' 'native vault tab'
+          require_contains "$APP_UI" 'NativeAutheNTVaultScreen(activity)' 'native vault screen'
+          require_contains "$APP_UI" 'autheNT Password Manager' 'vault app label'
+          require_contains "$PROFILE_HUB" 'autheNT Password Manager' 'profile hub entry'
+          require_contains "$MANIFEST" 'AutheNTAutofillService' 'Autofill service declaration'
+          require_contains "$MANIFEST" 'AutheNTAutofillUnlockActivity' 'Autofill unlock activity'
+          require_contains "$MANIFEST" 'BIND_AUTOFILL_SERVICE' 'Autofill binding permission'
           test -s app/src/main/res/values/authent.xml
           test -s app/src/main/res/values-v35/authent.xml
           test -s app/src/main/res/xml/authent_autofill_service.xml
