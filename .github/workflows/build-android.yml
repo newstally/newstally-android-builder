@@ -256,10 +256,10 @@ jobs:
               ch = source[i]
               nxt = source[i + 1] if i + 1 < len(source) else ""
               if state == "code":
-                  if ch == '"' :
+                  if ch == '"':
                       state = "string"
                       out.append(ch)
-                  elif ch == "'" :
+                  elif ch == "'":
                       state = "char"
                       out.append(ch)
                   elif ch == "/" and nxt == "/":
@@ -274,14 +274,14 @@ jobs:
                       out.append(ch)
               elif state in ("string", "char"):
                   out.append(ch)
-                  if ch == "\\\\":
+                  if ch == "\\":
                       i += 1
                       if i < len(source):
                           out.append(source[i])
                   elif (state == "string" and ch == '"') or (state == "char" and ch == "'"):
                       state = "code"
               elif state == "line":
-                  if ch == "\\n":
+                  if ch == "\n":
                       out.append(ch)
                       state = "code"
                   else:
@@ -292,16 +292,16 @@ jobs:
                       i += 1
                       state = "code"
                   else:
-                      out.append("\\n" if ch == "\\n" else " ")
+                      out.append("\n" if ch == "\n" else " ")
               i += 1
 
           code = "".join(out)
           forbidden_import = re.search(
-              r"(?m)^\\s*import\\s+(?:.*\\.)?(?:Firebase|FirebaseFirestore|Firestore|OkHttpClient|Retrofit|HttpURLConnection|URL)\\b",
+              r"(?m)^\s*import\s+(?:.*\.)?(?:Firebase|FirebaseFirestore|Firestore|OkHttpClient|Retrofit|HttpURLConnection|URL)\b",
               code,
           )
           forbidden_calls = re.search(
-              r"\\b(?:OkHttpClient|HttpURLConnection|URL\\s*\\(|openConnection\\s*\\(|FirebaseFirestore\\.getInstance|Firebase\\.firestore|CloudflareClient)\\b",
+              r"\b(?:OkHttpClient|HttpURLConnection|URL\s*\(|openConnection\s*\(|FirebaseFirestore\.getInstance|Firebase\.firestore|CloudflareClient)\b",
               code,
           )
           if forbidden_import or forbidden_calls:
