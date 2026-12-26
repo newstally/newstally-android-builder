@@ -65,6 +65,7 @@ repository_path.write_text(repository, encoding="utf-8")
 
 ui_path = ROOT / "native-android/app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
 ui = ui_path.read_text(encoding="utf-8")
+ui = replace_once(\n    ui,\n    "import `in`.newstally.app.data.NewsArticle\\n",\n    "import `in`.newstally.app.data.NewsArticle\\nimport `in`.newstally.app.data.NewsArticleTranslation\\n",\n    "translation model import",\n)
 ui = replace_once(
     ui,
     "    var ttsReady by remember { mutableStateOf(false) }",
@@ -90,7 +91,7 @@ ui = replace_once(
         translationError = ""
         try {
             translatedArticle = repository.articleTranslation(id, "hin")
-        } catch {
+        } catch (_: Exception) {
             translatedArticle = null
             translationError = "Hindi translation is not available yet."
         } finally {
