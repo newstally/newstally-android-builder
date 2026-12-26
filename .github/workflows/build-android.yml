@@ -248,13 +248,60 @@ jobs:
           if removed_drawer != 1 or skipping_drawer:
               raise SystemExit("Could not remove the retired API-35 vault drawer item.")
           source = "".join(output)
+
+          # Remove remaining retired vault references from Profile hub and discovery.
+          profile_path = Path("app/src/main/java/in/newstally/app/ui/NativeProfileHub.kt")
+          profile = profile_path.read_text(encoding="utf-8")
+          profile, profile_removed = re.subn(
+              r'(?ms)^        if \\(Build\\.VERSION\\.SDK_INT >= 35\\) \\{\\n            ProfileHubGroup\\(\\n                title = "Security".*?^        \\}\\n',
+              "",
+              profile,
+              count=1,
+          )
+          if profile_removed != 1:
+              raise SystemExit("Could not remove the retired autheNT Security section from Profile hub.")
+          profile_path.write_text(profile, encoding="utf-8")
+
+          discovery_path = Path("app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt")
+          discovery = discovery_path.read_text(encoding="utf-8")
+          discovery_line = '                        if (Build.VERSION.SDK_INT >= 35) add("autheNT Password Manager" to "authent")\\n'
+          if discovery.count(discovery_line) != 1:
+              raise SystemExit("Could not find the retired autheNT Discovery menu item.")
+          discovery = discovery.replace(discovery_line, "")
+          legacy_description = "autheNT is available in NewsTally on Android 15+ with an encrypted on-device password vault and Android Autofill. NTStore and NTcric remain separate product experiences."
+          if discovery.count(legacy_description) != 1:
+              raise SystemExit("Could not find the retired autheNT product description.")
+          discovery = discovery.replace(legacy_description, "NTStore and NTcric remain separate product experiences.")
+          discovery_path.write_text(discovery, encoding="utf-8")
+
+          # Remove both the Autofill service and its unlock activity from the manifest.
+          manifest_path = Path("app/src/main/AndroidManifest.xml")
+          manifest = manifest_path.read_text(encoding="utf-8")
+          manifest, service_removed = re.subn(
+              r'\\s*<service\\s+android:name="\\.security\\.AutheNTAutofillService".*?</service>',
+              "",
+              manifest,
+              count=1,
+              flags=re.DOTALL,
+          )
+          manifest, activity_removed = re.subn(
+              r'\\s*<activity\\s+android:name="\\.security\\.AutheNTAutofillUnlockActivity".*?/>',
+              "",
+              manifest,
+              count=1,
+              flags=re.DOTALL,
+          )
+          if service_removed != 1 or activity_removed != 1:
+              raise SystemExit("Could not remove retired autheNT Autofill manifest components.")
+          manifest_path.write_text(manifest, encoding="utf-8")
+
           if "AppTab.AUTHENT" in source or "NativeAutheNTVaultScreen" in source or "autheNT Password Manager" in source:
               raise SystemExit("The Android application still references the retired autheNT vault.")
           path.write_text(source, encoding="utf-8")
           print("Removed the retired autheNT drawer entry, tab, deep link and screen route.")
           PY
           # The app must not register an Autofill provider or expose a vault UI.
-          if grep -RniE 'AutheNT(Autofill|Vault|Csv)|NativeAutheNTVaultScreen|autheNT Password Manager|BIND_AUTOFILL_SERVICE|authent_autofill_service' "$APP" --include='*.kt' --include='*.xml'; then
+          if grep -RniE 'autheNT|AutheNTAutofill|NativeAutheNTVaultScreen|BIND_AUTOFILL_SERVICE|authent_autofill_service' "$APP" --include='*.kt' --include='*.xml'; then
             echo "::error::Retired autheNT vault/Autofill references remain in the native app source."
             exit 1
           fi
