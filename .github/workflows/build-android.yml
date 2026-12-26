@@ -214,24 +214,14 @@ jobs:
           find app/src/test -type f \( -iname '*AutheNT*' -o -iname '*Autofill*' -o -iname '*Vault*' \) -delete 2>/dev/null || true
           # Remove the retired vault from every navigation entry point too.
           python3 - <<'PY'
+          import re
           from pathlib import Path
           path = Path("app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt")
           source = path.read_text(encoding="utf-8")
           changes = [
               ("PROFILE, AUTHENT, DAYBOOK", "PROFILE, DAYBOOK", "retired tab enum"),
               (" || tab == AppTab.AUTHENT", "", "retired tab selection"),
-              ("""                    if (Build.VERSION.SDK_INT >= 35) {
-                                  NavigationDrawerItem(
-                                      modifier = Modifier.heightIn(min = 48.dp),
-                                      shape = CircleShape,
-                                      colors = drawerItemColors,
-                                      label = { NTText("autheNT Password Manager", style = MaterialTheme.typography.bodyMedium) },
-                                      selected = tab == AppTab.AUTHENT,
-                                      onClick = { navigateTo(AppTab.AUTHENT) },
-                                      icon = { Icon(Icons.Default.Lock, contentDescription = null) },
-                                  )
-                              }
-          """, "", "retired drawer item"),
+              # Remove the complete old API-35 drawer block using its structure, not formatting.\n
               ("                        AppTab.AUTHENT -> NativeAutheNTVaultScreen(activity) { tab = AppTab.PROFILE }\n", "", "retired screen route"),
               ("                                    \"authent\" -> if (Build.VERSION.SDK_INT >= 35) tab = AppTab.AUTHENT else tab = AppTab.PROFILE\n", "", "retired deep link"),
           ]
@@ -241,6 +231,10 @@ jobs:
                   raise SystemExit(f"{label}: expected one source anchor, found {count}.")
               if count:
                   source = source.replace(old, new)
+          drawer_pattern = re.compile(r"(?m)^[ \\t]*if \\(Build\\.VERSION\\.SDK_INT >= 35\\) \\{\\n.*?^[ \\t]*\\}\\n")
+          source, removed_drawer = re.subn(drawer_pattern, "", source, count=1)
+          if removed_drawer != 1:
+              raise SystemExit("Could not remove the retired API-35 vault drawer item.")
           if "AppTab.AUTHENT" in source or "NativeAutheNTVaultScreen" in source or "autheNT Password Manager" in source:
               raise SystemExit("The Android application still references the retired autheNT vault.")
           path.write_text(source, encoding="utf-8")
