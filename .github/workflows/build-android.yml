@@ -219,36 +219,220 @@ jobs:
           fi
           echo "Verified: autheNT password vault, Autofill service, resources and tests are removed from this APK build. Firebase Google/email sign-in is untouched."
           
-      - name: Default the complete article to Hindi when app language is Hindi
+      - name: Apply and verify private Hindi article translation integration
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
           set -euo pipefail
-          python - <<'PY'
+          python3 - <<'PY'
           from pathlib import Path
 
-          path = Path("app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt")
-          source = path.read_text(encoding="utf-8")
-          old = '    var translationLanguage by remember(selected?.id) { mutableStateOf("original") }'
-          new = (
-              '    val articleLanguage = LocalNewsTallyLanguageCode.current\n'
-              '    var translationLanguage by remember(selected?.id, articleLanguage) { '
-              'mutableStateOf(if (articleLanguage == "hi") "hin" else "original") }'
+          def replace_once(path, old, new, label):
+              p = Path(path)
+              source = p.read_text(encoding="utf-8")
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(f"{label}: expected one patch anchor, found {count}.")
+              p.write_text(source.replace(old, new, 1), encoding="utf-8")
+
+          models = "app/src/main/java/in/newstally/app/data/NewsTallyModels.kt"
+          repo = "app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt"
+          app = "app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+
+          model_anchor = "data class ArticleSourceLink(\n"
+          model_add = """data class NewsArticleTranslation(
+              val targetLanguage: String,
+              val title: String,
+              val summary: String,
+              val body: String,
           )
-          if source.count(old) != 1:
-              raise SystemExit("Expected exactly one article-language selector state.")
-          source = source.replace(old, new, 1)
-          duplicate = '    val articleLanguage = LocalNewsTallyLanguageCode.current'
-          first = source.find(duplicate)
-          second = source.find(duplicate, first + len(duplicate))
-          if first < 0 or second < 0:
-              raise SystemExit("Could not relocate the article-language state safely.")
-          source = source[:second] + source[second + len(duplicate):]
-          path.write_text(source, encoding="utf-8")
-          print("Verified: Hindi app language defaults the full article reader to the cached Hindi Worker translation.")
+
+          data class ArticleSourceLink(
+          """
+          replace_once(models, model_anchor, model_add, "translation response model")
+
+          replace_once(
+              repo,
+              '    private val mainApi = "https://newstally-api.newstallyofficial.workers.dev"\n',
+              '    private val mainApi = "https://newstally-api.newstallyofficial.workers.dev"\n'
+              '    private val translationApi = "https://newstally-translation-gateway.newstallyofficial.workers.dev"\n',
+              "translation API endpoint",
+          )
+          repo_method = """    suspend fun article(id: String): NewsArticle = articleDetails(id).article
+
+              suspend fun articleTranslation(id: String, language: String = "hin"): NewsArticleTranslation {
+                  require(language == "hin") { "Only Hindi article translations are enabled in this release." }
+                  val safeId = id.trim()
+                  require(safeId.isNotBlank()) { "Article id is missing." }
+                  val encodedId = URLEncoder.encode(safeId, "UTF-8")
+                  val payload = getJson(translationApi, "/v1/articles/" + encodedId, mapOf("lang" to language))
+                  val body = payload.optString("translated_body").trim()
+                  if (body.isBlank()) throw IOException("The Hindi translation is not available yet.")
+                  return NewsArticleTranslation(
+                      targetLanguage = payload.optString("target_language", language),
+                      title = payload.optString("translated_title"),
+                      summary = payload.optString("translated_summary"),
+                      body = body,
+                  )
+              }
+
+              suspend fun search(query: String, offset: Int = 0, limit: Int = 50): SearchResultsPage {
+          """
+          replace_once(
+              repo,
+              "    suspend fun article(id: String): NewsArticle = articleDetails(id).article\n\n    suspend fun search(query: String, offset: Int = 0, limit: Int = 50): SearchResultsPage {\n",
+              repo_method,
+              "Hindi article read method",
+          )
+
+          replace_once(
+              app,
+              "import `in`.newstally.app.data.NewsArticle\n",
+              "import `in`.newstally.app.data.NewsArticle\nimport `in`.newstally.app.data.NewsArticleTranslation\n",
+              "translation UI model import",
+          )
+
+          state_old = '    var ttsReady by remember { mutableStateOf(false) }\n'
+          state_new = '''    var ttsReady by remember { mutableStateOf(false) }
+              val articleLanguage = LocalNewsTallyLanguageCode.current
+              var translationLanguage by remember(selected?.id, articleLanguage) {
+                  mutableStateOf(if (articleLanguage == "hi") "hin" else "original")
+              }
+              var translatedArticle by remember(selected?.id) { mutableStateOf<NewsArticleTranslation?>(null) }
+              var translationLoading by remember(selected?.id) { mutableStateOf(false) }
+              var translationError by remember(selected?.id) { mutableStateOf("") }
+          '''
+          replace_once(app, state_old, state_new, "Hindi reader state")
+
+          effect_anchor = """    fun canonicalUrl(item: NewsArticle): String =
+          """
+          effect_code = '''    LaunchedEffect(selected?.id, translationLanguage) {
+              val id = selected?.id ?: return@LaunchedEffect
+              if (selected?.isLiveNews == true || translationLanguage == "original") {
+                  translatedArticle = null
+                  translationError = ""
+                  translationLoading = false
+                  return@LaunchedEffect
+              }
+              translationLoading = true
+              translationError = ""
+              try {
+                  translatedArticle = repository.articleTranslation(id, "hin")
+              } catch (exception: Exception) {
+                  translatedArticle = null
+                  translationError = "Hindi translation is not available yet."
+              } finally {
+                  translationLoading = false
+              }
+          }
+
+          fun canonicalUrl(item: NewsArticle): String =
+          '''
+          replace_once(app, effect_anchor, effect_code, "Hindi reader fetch effect")
+
+          replace_once(
+              app,
+              "    fun speakStory(item: NewsArticle) {",
+              "    fun speakStory(item: NewsArticle, alreadyHindiTranslated: Boolean = false) {",
+              "Hindi speech selector",
+          )
+          replace_once(
+              app,
+              "            val locale = java.util.Locale.getDefault()\n",
+              '            val locale = if (alreadyHindiTranslated) java.util.Locale.forLanguageTag("hi-IN") else java.util.Locale.getDefault()\n',
+              "Hindi text-to-speech locale",
+          )
+
+          article_anchor = "                val articleItem = article!!\n                val bodyText = articleItem.body.ifBlank { articleItem.description }\n"
+          article_replacement = '''                val sourceArticle = article!!
+                  val articleItem = if (translationLanguage == "hin" && translatedArticle != null && !sourceArticle.isLiveNews) {
+                      sourceArticle.copy(
+                          title = translatedArticle?.title?.ifBlank { sourceArticle.title } ?: sourceArticle.title,
+                          summary = translatedArticle?.summary?.ifBlank { sourceArticle.summary } ?: sourceArticle.summary,
+                          description = translatedArticle?.body ?: sourceArticle.description,
+                          body = translatedArticle?.body ?: sourceArticle.body,
+                      )
+                  } else sourceArticle
+                  val bodyText = articleItem.body.ifBlank { articleItem.description }
+          '''
+          replace_once(app, article_anchor, article_replacement, "translated article projection")
+
+          selector_anchor = '''                            if (plainSummary.isNotBlank()) {
+                                  NTText(
+                                      plainSummary,
+                                      translate = false,
+                                      modifier = Modifier.padding(top = 9.dp),
+                                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                      fontSize = 14.5.sp * textScale,
+                                      lineHeight = 22.sp * textScale,
+                                      fontStyle = FontStyle.Italic,
+                                      fontWeight = FontWeight.Normal,
+                                  )
+                              }
+                              Row(
+          '''
+          selector_replacement = '''                            if (plainSummary.isNotBlank()) {
+                                  NTText(
+                                      plainSummary,
+                                      translate = false,
+                                      modifier = Modifier.padding(top = 9.dp),
+                                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                      fontSize = 14.5.sp * textScale,
+                                      lineHeight = 22.sp * textScale,
+                                      fontStyle = FontStyle.Italic,
+                                      fontWeight = FontWeight.Normal,
+                                  )
+                              }
+                              if (!sourceArticle.isLiveNews) {
+                                  Row(
+                                      Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 5.dp),
+                                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                      verticalAlignment = Alignment.CenterVertically,
+                                  ) {
+                                      NTText("READ IN", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                      FilterChip(
+                                          selected = translationLanguage == "original",
+                                          onClick = { translationLanguage = "original" },
+                                          label = { NTText("Original", translate = false) },
+                                      )
+                                      FilterChip(
+                                          selected = translationLanguage == "hin",
+                                          onClick = { translationLanguage = "hin" },
+                                          label = { NTText("हिन्दी", translate = false) },
+                                      )
+                                      if (translationLoading) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                  }
+                                  if (translationError.isNotBlank()) {
+                                      NTText(
+                                          translationError,
+                                          translate = false,
+                                          modifier = Modifier.padding(bottom = 7.dp),
+                                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                          style = MaterialTheme.typography.labelSmall,
+                                      )
+                                  }
+                              }
+                              Row(
+          '''
+          replace_once(app, selector_anchor, selector_replacement, "Original/Hindi selector")
+
+          replace_once(
+              app,
+              "onClick = { if (isSpeaking) stopSpeaking() else speakStory(articleItem) },",
+              "onClick = { if (isSpeaking) stopSpeaking() else speakStory(articleItem, translationLanguage == \"hin\" && translatedArticle != null) },",
+              "Hindi TTS action",
+          )
+
+          print("Patched the NTM-native article reader with private Worker-backed Hindi translation, an Original/Hindi selector, auto-Hindi for Hindi app locale, and Hindi TTS.")
           PY
           APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
-          grep -Fq 'remember(selected?.id, articleLanguage)' "$APP_UI"
+          MODELS="app/src/main/java/in/newstally/app/data/NewsTallyModels.kt"
+          REPOSITORY="app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt"
+          grep -Fq 'NewsArticleTranslation' "$MODELS"
+          grep -Fq 'articleTranslation(id, "hin")' "$APP_UI"
+          grep -Fq 'translationApi = "https://newstally-translation-gateway.newstallyofficial.workers.dev"' "$REPOSITORY"
+          grep -Fq 'translationLanguage == "hin"' "$APP_UI"
           grep -Fq 'if (articleLanguage == "hi") "hin" else "original"' "$APP_UI"
+          grep -Fq 'हिन्दी' "$APP_UI"
 
       - name: Verify WorkManager startup recovery wiring
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
