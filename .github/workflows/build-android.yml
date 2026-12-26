@@ -145,6 +145,17 @@ jobs:
           if not res.is_dir():
               raise SystemExit(f"Android resources directory is missing: {res}")
 
+          # Use the same NewsTally-branded splash artwork in both light and dark themes.
+          night_theme = res / "values-night" / "themes.xml"
+          if night_theme.is_file():
+              night_source = night_theme.read_text(encoding="utf-8")
+              generic_splash_icon = '<item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher</item>'
+              branded_splash_icon = '<item name="windowSplashScreenAnimatedIcon">@drawable/newstally_splash_logo</item>'
+              if night_source.count(generic_splash_icon) == 1:
+                  night_theme.write_text(night_source.replace(generic_splash_icon, branded_splash_icon, 1), encoding="utf-8")
+              elif night_source.count(branded_splash_icon) != 1:
+                  raise SystemExit("Dark-mode splash icon is missing or ambiguous.")
+
           # Match the style name as an XML attribute. Do not put a word-boundary
           # after the closing quote: that quote and the following whitespace are
           # both non-word characters, which made the previous validator miss it.
