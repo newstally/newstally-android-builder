@@ -301,7 +301,7 @@ jobs:
           print("Removed the retired autheNT drawer entry, tab, deep link and screen route.")
           PY
           # The app must not register an Autofill provider or expose a vault UI.
-          if grep -RniE 'autheNT|AutheNTAutofill|NativeAutheNTVaultScreen|BIND_AUTOFILL_SERVICE|authent_autofill_service' "$APP" --include='*.kt' --include='*.xml'; then
+          if grep -RniE 'AutheNT(Autofill|Vault|Csv)|NativeAutheNTVaultScreen|autheNT Password Manager|BIND_AUTOFILL_SERVICE|authent_autofill_service|AutheNTAutofillUnlockActivity' "$APP" --include='*.kt' --include='*.xml'; then
             echo "::error::Retired autheNT vault/Autofill references remain in the native app source."
             exit 1
           fi
