@@ -428,7 +428,7 @@ jobs:
                                       horizontalArrangement = Arrangement.spacedBy(8.dp),
                                       verticalAlignment = Alignment.CenterVertically,
                                   ) {
-                                      NTText("READ IN", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                      NTText("READ IN", translate = false, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                       FilterChip(
                                           selected = translationLanguage == "original",
                                           onClick = { translationLanguage = "original" },
