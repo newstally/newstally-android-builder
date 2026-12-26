@@ -396,64 +396,38 @@ jobs:
           '''
           replace_once(app, article_anchor, article_replacement, "translated article projection")
 
-          selector_anchor = '''                            if (plainSummary.isNotBlank()) {
-                                  NTText(
-                                      plainSummary,
-                                      translate = false,
-                                      modifier = Modifier.padding(top = 9.dp),
-                                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                      fontSize = 14.5.sp * textScale,
-                                      lineHeight = 22.sp * textScale,
-                                      fontStyle = FontStyle.Italic,
-                                      fontWeight = FontWeight.Normal,
-                                  )
-                              }
-                              Row(
-          '''
-          selector_replacement = '''                            if (plainSummary.isNotBlank()) {
-                                  NTText(
-                                      plainSummary,
-                                      translate = false,
-                                      modifier = Modifier.padding(top = 9.dp),
-                                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                      fontSize = 14.5.sp * textScale,
-                                      lineHeight = 22.sp * textScale,
-                                      fontStyle = FontStyle.Italic,
-                                      fontWeight = FontWeight.Normal,
-                                  )
-                              }
-                              if (!sourceArticle.isLiveNews) {
-                                  Row(
-                                      Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 5.dp),
-                                      horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                      verticalAlignment = Alignment.CenterVertically,
-                                  ) {
-                                      NTText("READ IN", translate = false, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                      FilterChip(
-                                          selected = translationLanguage == "original",
-                                          onClick = { translationLanguage = "original" },
-                                          label = { NTText("Original", translate = false) },
-                                      )
-                                      FilterChip(
-                                          selected = translationLanguage == "hin",
-                                          onClick = { translationLanguage = "hin" },
-                                          label = { NTText("हिन्दी", translate = false) },
-                                      )
-                                      if (translationLoading) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+          selector_anchor = "                            Row(\\n                                Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp),"
+          selector_code = """                            if (!sourceArticle.isLiveNews) {
+                                      Row(
+                                          Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 5.dp),
+                                          horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                          verticalAlignment = Alignment.CenterVertically,
+                                      ) {
+                                          NTText("READ IN", translate = false, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                          FilterChip(
+                                              selected = translationLanguage == "original",
+                                              onClick = { translationLanguage = "original" },
+                                              label = { NTText("Original", translate = false) },
+                                          )
+                                          FilterChip(
+                                              selected = translationLanguage == "hin",
+                                              onClick = { translationLanguage = "hin" },
+                                              label = { NTText("हिन्दी", translate = false) },
+                                          )
+                                          if (translationLoading) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                      }
+                                      if (translationError.isNotBlank()) {
+                                          NTText(
+                                              translationError,
+                                              translate = false,
+                                              modifier = Modifier.padding(bottom = 7.dp),
+                                              color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                              style = MaterialTheme.typography.labelSmall,
+                                          )
+                                      }
                                   }
-                                  if (translationError.isNotBlank()) {
-                                      NTText(
-                                          translationError,
-                                          translate = false,
-                                          modifier = Modifier.padding(bottom = 7.dp),
-                                          color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                          style = MaterialTheme.typography.labelSmall,
-                                      )
-                                  }
-                              }
-                              Row(
-          '''
-          replace_once(app, selector_anchor, selector_replacement, "Original/Hindi selector")
+          """
+          replace_once(app, selector_anchor, selector_code + selector_anchor, "Original/Hindi selector")
 
           replace_once(
               app,
