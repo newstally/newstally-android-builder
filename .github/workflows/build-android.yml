@@ -396,7 +396,7 @@ jobs:
           '''
           replace_once(app, article_anchor, article_replacement, "translated article projection")
 
-          selector_anchor = "                            Row(\\n                                Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp),"
+          selector_anchor = "                            Row(\n                                Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp),"
           selector_code = """                            if (!sourceArticle.isLiveNews) {
                                       Row(
                                           Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 5.dp),
