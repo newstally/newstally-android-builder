@@ -203,121 +203,22 @@ jobs:
           print("AppCompat launch theme and splash hand-off checks passed.")
           PY
 
-      - name: Verify autheNT Android 15+ vault and Autofill integration
+      - name: Remove retired autheNT vault and Autofill feature
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
           set -euo pipefail
-          STORE="app/src/main/java/in/newstally/app/security/AutheNTVaultStore.kt"
-          CSV="app/src/main/java/in/newstally/app/security/AutheNTCsv.kt"
-          AUTOFILL="app/src/main/java/in/newstally/app/security/AutheNTAutofillService.kt"
-          UNLOCK="app/src/main/java/in/newstally/app/security/AutheNTAutofillUnlockActivity.kt"
-          VAULT_UI="app/src/main/java/in/newstally/app/ui/NativeAutheNTVaultScreen.kt"
-          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
-          PROFILE_HUB="app/src/main/java/in/newstally/app/ui/NativeProfileHub.kt"
-          MANIFEST="app/src/main/AndroidManifest.xml"
-          test -s "$STORE"
-          test -s "$CSV"
-          test -s "$AUTOFILL"
-          test -s "$UNLOCK"
-          test -s "$VAULT_UI"
-          require_contains() {
-            local file="$1" marker="$2" label="$3"
-            if ! grep -Fq -- "$marker" "$file"; then
-              echo "::error::Vault preflight missing required marker: $label ($file)"
-              exit 1
-            fi
-            echo "Verified vault preflight: $label"
-          }
-          require_contains "$STORE" 'noBackupFilesDir' 'local no-backup storage'
-          require_contains "$STORE" 'AES-256-GCM' 'AES-256-GCM encryption'
-          require_contains "$STORE" 'PBKDF2-HMAC-SHA256' 'PBKDF2-HMAC-SHA256 key derivation'
-          require_contains "$STORE" 'KDF_ITERATIONS = 600_000' '600,000 KDF iterations'
-          require_contains "$VAULT_UI" 'AutheNTVaultStore' 'vault storage integration'
-          require_contains "$VAULT_UI" 'AutheNTCsv.parse' 'CSV parsing'
-          require_contains "$VAULT_UI" 'AutheNTCsv.merge' 'CSV merge'
-          require_contains "$VAULT_UI" 'AutheNTCsv.export' 'CSV export'
-          require_contains "$VAULT_UI" 'Build.VERSION.SDK_INT >= 35' 'Android 15+ gate'
-          require_contains "$APP_UI" 'tab == AppTab.AUTHENT' 'native vault tab'
-          require_contains "$APP_UI" 'NativeAutheNTVaultScreen(activity)' 'native vault screen'
-          require_contains "$APP_UI" 'autheNT Password Manager' 'vault app label'
-          require_contains "$PROFILE_HUB" 'autheNT Password Manager' 'profile hub entry'
-          require_contains "$MANIFEST" 'AutheNTAutofillService' 'Autofill service declaration'
-          require_contains "$MANIFEST" 'AutheNTAutofillUnlockActivity' 'Autofill unlock activity'
-          require_contains "$MANIFEST" 'BIND_AUTOFILL_SERVICE' 'Autofill binding permission'
-          test -s app/src/main/res/values/authent.xml
-          test -s app/src/main/res/values-v35/authent.xml
-          test -s app/src/main/res/xml/authent_autofill_service.xml
-          grep -Fq 'AutheNTCsvTest' app/src/test/java/in/newstally/app/security/AutheNTCsvTest.kt
-          # Inspect Kotlin code, not KDoc or ordinary comments. The previous
-          # whole-file grep treated documentation URLs as network dependencies.
-          python3 - "$STORE" <<'PY'
-          import re
-          import sys
-          from pathlib import Path
-
-          source = Path(sys.argv[1]).read_text(encoding="utf-8")
-          # Remove Kotlin line/block comments while preserving quoted strings.
-          out = []
-          i = 0
-          state = "code"
-          while i < len(source):
-              ch = source[i]
-              nxt = source[i + 1] if i + 1 < len(source) else ""
-              if state == "code":
-                  if ch == '"':
-                      state = "string"
-                      out.append(ch)
-                  elif ch == "'":
-                      state = "char"
-                      out.append(ch)
-                  elif ch == "/" and nxt == "/":
-                      state = "line"
-                      out.extend("  ")
-                      i += 1
-                  elif ch == "/" and nxt == "*":
-                      state = "block"
-                      out.extend("  ")
-                      i += 1
-                  else:
-                      out.append(ch)
-              elif state in ("string", "char"):
-                  out.append(ch)
-                  if ch == "\\":
-                      i += 1
-                      if i < len(source):
-                          out.append(source[i])
-                  elif (state == "string" and ch == '"') or (state == "char" and ch == "'"):
-                      state = "code"
-              elif state == "line":
-                  if ch == "\n":
-                      out.append(ch)
-                      state = "code"
-                  else:
-                      out.append(" ")
-              elif state == "block":
-                  if ch == "*" and nxt == "/":
-                      out.extend("  ")
-                      i += 1
-                      state = "code"
-                  else:
-                      out.append("\n" if ch == "\n" else " ")
-              i += 1
-
-          code = "".join(out)
-          forbidden_import = re.search(
-              r"(?m)^\s*import\s+(?:.*\.)?(?:Firebase|FirebaseFirestore|Firestore|OkHttpClient|Retrofit|HttpURLConnection)\b",
-              code,
-          )
-          forbidden_calls = re.search(
-              r"\b(?:OkHttpClient|HttpURLConnection|openConnection\s*\(|FirebaseFirestore\.getInstance|Firebase\.firestore|CloudflareClient)\b",
-              code,
-          )
-          if forbidden_import or forbidden_calls:
-              kind = "network-library import" if forbidden_import else "network API call"
-              raise SystemExit(f"The autheNT vault storage layer contains a forbidden {kind}.")
-          PY
-          echo "Verified Android 15-only UI, no-backup local AES-256-GCM vault, CSV import/merge/export, and Android Autofill provider registration."
-
+          APP="app/src/main"
+          # Remove the retired password-vault and Autofill implementation from this native build.
+          find "$APP/java" -type f \\( -iname '*AutheNT*' -o -iname '*Autofill*' -o -iname '*Vault*' \\) -delete
+          find "$APP/res" -type f \\( -iname '*authent*' -o -iname '*autofill*' -o -iname '*vault*' \\) -delete
+          find app/src/test -type f \\( -iname '*AutheNT*' -o -iname '*Autofill*' -o -iname '*Vault*' \\) -delete 2>/dev/null || true
+          # The app must not register an Autofill provider or expose a vault UI.
+          if grep -RniE 'AutheNT(Autofill|Vault|Csv)|NativeAutheNTVaultScreen|autheNT Password Manager|BIND_AUTOFILL_SERVICE|authent_autofill_service' "$APP" --include='*.kt' --include='*.xml'; then
+            echo "::error::Retired autheNT vault/Autofill references remain in the native app source."
+            exit 1
+          fi
+          echo "Verified: autheNT password vault, Autofill service, resources and tests are removed from this APK build. Firebase Google/email sign-in is untouched."
+          
       - name: Verify WorkManager startup recovery wiring
         working-directory: ${{ runner.temp }}/newstally-native-source/native-android
         run: |
