@@ -1,0 +1,114 @@
+name: Stage native NewsTally article translation (no release)
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".stage-native-translation-trigger"
+      - ".github/workflows/stage-native-translation.yml"
+      - "scripts/stage-native-translation.py"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private native Android source branch
+        required: true
+        default: native-android-kotlin-migration
+        type: string
+permissions:
+  contents: read
+  pull-requests: write
+concurrency:
+  group: newstally-native-translation-stage
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'stage(android):')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+      - name: Configure Android SDK 37.2
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::Android SDK command-line tools are missing."
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" "platform-tools" "platforms;android-37.2" "build-tools;36.0.0"
+      - name: Fetch private native source through builder pipeline
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          INPUT_SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
+            echo "::error::SOURCE_REPO_TOKEN is missing from the public builder repository."
+            exit 1
+          fi
+          SOURCE_REF="${INPUT_SOURCE_REF:-}"
+          if [ -z "$SOURCE_REF" ] && [ -f "$GITHUB_WORKSPACE/.stage-native-translation-trigger" ]; then
+            SOURCE_REF="$(tr -d '\r\n' < "$GITHUB_WORKSPACE/.stage-native-translation-trigger")"
+          fi
+          SOURCE_REF="${SOURCE_REF:-native-android-kotlin-migration}"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-native-translation"
+          mkdir -p "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" init
+          git -C "$SOURCE_DIR" remote add origin "https://github.com/newstally/newstallyv1.git"
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" fetch --depth 1 origin "$SOURCE_REF"
+          git -C "$SOURCE_DIR" checkout --detach FETCH_HEAD
+          test -f "$SOURCE_DIR/native-android/settings.gradle.kts"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
+          echo "SOURCE_REF=$SOURCE_REF" >> "$GITHUB_ENV"
+      - name: Apply native Hindi article reader integration
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/stage-native-translation.py
+          python scripts/stage-native-translation.py "$SOURCE_DIR"
+      - name: Run native unit tests and debug APK compile (no signing or release)
+        working-directory: ${{ runner.temp }}/newstally-native-translation/native-android
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      - name: Stage verified Kotlin changes in a private source branch and open PR
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          GH_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          git -C "$SOURCE_DIR" config user.name "github-actions[bot]"
+          git -C "$SOURCE_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$SOURCE_DIR" add native-android/app/src/main/java/in/newstally/app/data/NewsTallyModels.kt \
+            native-android/app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt \
+            native-android/app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
+          if git -C "$SOURCE_DIR" diff --cached --quiet; then
+            echo "No native translation changes to stage."
+            exit 0
+          fi
+          git -C "$SOURCE_DIR" commit -m "feat(android): add NewsTally Hindi article translation"
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" push --force origin HEAD:refs/heads/feature/native-article-translation
+          gh pr view feature/native-article-translation --repo newstally/newstallyv1 >/dev/null 2>&1 || \
+            gh pr create --repo newstally/newstallyv1 \
+              --base "$SOURCE_REF" \
+              --head newstally:feature/native-article-translation \
+              --title "Add Hindi translation to native NewsTally article reader" \
+              --body "This PR was staged through the public Android builder pipeline. It adds an on-demand Hindi reader selector that fetches the same private-B2-backed translation record as the website, uses the Hindi text in the native reader and Hindi TTS, and keeps Live News unchanged. The workflow ran native unit tests and a debug compile only; it did not sign or publish an APK, update private main, or deploy the site."
+          echo "Native translation source staged in private PR; no APK release was published."
+      - name: Remove temporary native source checkout
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-native-translation"
