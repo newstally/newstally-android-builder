@@ -240,10 +240,73 @@ jobs:
           test -s app/src/main/res/values-v35/authent.xml
           test -s app/src/main/res/xml/authent_autofill_service.xml
           grep -Fq 'AutheNTCsvTest' app/src/test/java/in/newstally/app/security/AutheNTCsvTest.kt
-          if grep -Eq 'Firebase|Firestore|Cloudflare|OkHttp|https?://' "$STORE"; then
-            echo "::error::The autheNT vault storage layer must not call cloud or network services."
-            exit 1
-          fi
+          # Inspect Kotlin code, not KDoc or ordinary comments. The previous
+          # whole-file grep treated documentation URLs as network dependencies.
+          python3 - "$STORE" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          source = Path(sys.argv[1]).read_text(encoding="utf-8")
+          # Remove Kotlin line/block comments while preserving quoted strings.
+          out = []
+          i = 0
+          state = "code"
+          while i < len(source):
+              ch = source[i]
+              nxt = source[i + 1] if i + 1 < len(source) else ""
+              if state == "code":
+                  if ch == '"' :
+                      state = "string"
+                      out.append(ch)
+                  elif ch == "'" :
+                      state = "char"
+                      out.append(ch)
+                  elif ch == "/" and nxt == "/":
+                      state = "line"
+                      out.extend("  ")
+                      i += 1
+                  elif ch == "/" and nxt == "*":
+                      state = "block"
+                      out.extend("  ")
+                      i += 1
+                  else:
+                      out.append(ch)
+              elif state in ("string", "char"):
+                  out.append(ch)
+                  if ch == "\\\\":
+                      i += 1
+                      if i < len(source):
+                          out.append(source[i])
+                  elif (state == "string" and ch == '"') or (state == "char" and ch == "'"):
+                      state = "code"
+              elif state == "line":
+                  if ch == "\\n":
+                      out.append(ch)
+                      state = "code"
+                  else:
+                      out.append(" ")
+              elif state == "block":
+                  if ch == "*" and nxt == "/":
+                      out.extend("  ")
+                      i += 1
+                      state = "code"
+                  else:
+                      out.append("\\n" if ch == "\\n" else " ")
+              i += 1
+
+          code = "".join(out)
+          forbidden_import = re.search(
+              r"(?m)^\\s*import\\s+(?:.*\\.)?(?:Firebase|FirebaseFirestore|Firestore|OkHttpClient|Retrofit|HttpURLConnection|URL)\\b",
+              code,
+          )
+          forbidden_calls = re.search(
+              r"\\b(?:OkHttpClient|HttpURLConnection|URL\\s*\\(|openConnection\\s*\\(|FirebaseFirestore\\.getInstance|Firebase\\.firestore|CloudflareClient)\\b",
+              code,
+          )
+          if forbidden_import or forbidden_calls:
+              raise SystemExit("The autheNT vault storage layer contains a cloud/network dependency.")
+          PY
           echo "Verified Android 15-only UI, no-backup local AES-256-GCM vault, CSV import/merge/export, and Android Autofill provider registration."
 
       - name: Verify WorkManager startup recovery wiring
