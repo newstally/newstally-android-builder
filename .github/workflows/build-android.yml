@@ -230,7 +230,7 @@ jobs:
           source = path.read_text(encoding="utf-8")
           old = '    var translationLanguage by remember(selected?.id) { mutableStateOf("original") }'
           new = (
-              '    val articleLanguage = LocalNewsTallyLanguageCode.current\\n'
+              '    val articleLanguage = LocalNewsTallyLanguageCode.current\n'
               '    var translationLanguage by remember(selected?.id, articleLanguage) { '
               'mutableStateOf(if (articleLanguage == "hi") "hin" else "original") }'
           )
