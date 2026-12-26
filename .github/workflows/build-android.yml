@@ -60,7 +60,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: newstally-android-native-release
+  group: newstally-android-native-release-v2
   cancel-in-progress: true
 
 jobs:
