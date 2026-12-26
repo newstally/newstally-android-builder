@@ -47,7 +47,7 @@ on:
       source_ref:
         description: Private NewsTally native Kotlin branch or tag
         required: true
-        default: feature/global-static-ui-localization
+        default: native-android-kotlin-migration
         type: string
       version_name:
         description: Optional semantic version (defaults to the next patch release)
@@ -110,7 +110,7 @@ jobs:
           if [ -z "${SOURCE_REF:-}" ] && [ -f "$GITHUB_WORKSPACE/.build-android-trigger" ]; then
             SOURCE_REF="$(tr -d '\r\n' < "$GITHUB_WORKSPACE/.build-android-trigger")"
           fi
-          SOURCE_REF="${SOURCE_REF:-feature/global-static-ui-localization}"
+          SOURCE_REF="${SOURCE_REF:-native-android-kotlin-migration}"
           if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
             echo "::error::SOURCE_REPO_TOKEN is missing."
             exit 1
