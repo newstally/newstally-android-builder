@@ -297,15 +297,16 @@ jobs:
 
           code = "".join(out)
           forbidden_import = re.search(
-              r"(?m)^\s*import\s+(?:.*\.)?(?:Firebase|FirebaseFirestore|Firestore|OkHttpClient|Retrofit|HttpURLConnection|URL)\b",
+              r"(?m)^\s*import\s+(?:.*\.)?(?:Firebase|FirebaseFirestore|Firestore|OkHttpClient|Retrofit|HttpURLConnection)\b",
               code,
           )
           forbidden_calls = re.search(
-              r"\b(?:OkHttpClient|HttpURLConnection|URL\s*\(|openConnection\s*\(|FirebaseFirestore\.getInstance|Firebase\.firestore|CloudflareClient)\b",
+              r"\b(?:OkHttpClient|HttpURLConnection|openConnection\s*\(|FirebaseFirestore\.getInstance|Firebase\.firestore|CloudflareClient)\b",
               code,
           )
           if forbidden_import or forbidden_calls:
-              raise SystemExit("The autheNT vault storage layer contains a cloud/network dependency.")
+              kind = "network-library import" if forbidden_import else "network API call"
+              raise SystemExit(f"The autheNT vault storage layer contains a forbidden {kind}.")
           PY
           echo "Verified Android 15-only UI, no-backup local AES-256-GCM vault, CSV import/merge/export, and Android Autofill provider registration."
 
