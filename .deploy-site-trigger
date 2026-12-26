@@ -6,3 +6,4 @@ Refresh NewsTally production push payload: headline-only notification with artic
 Deploy the site after local-only translation cleanup and refreshed regression tests.
 Publish verified NewsTally Android APK metadata 3.00.20 versionCode 71 to the live /apk page after release verification.
 Publish verified NewsTally Android APK metadata 3.00.21 versionCode 72 to the live /apk page after release verification.
+Deploy current NewsTally main with Hindi article translation publisher and locale-aware article reader.
