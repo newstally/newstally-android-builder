@@ -647,27 +647,29 @@ jobs:
           grep -Fq 'fun copyStoryLink(item: NewsArticle)' "$APP_UI"
           grep -Fq 'fun openStoryOnWeb(item: NewsArticle)' "$APP_UI"
           python3 - <<'PY'
+          import os
           from pathlib import Path
-          needle = "R.drawable.newstally_wordmark"
           root = Path("app/src/main/java")
-          hits = 0
-          for path in root.rglob("*"):
-              if not path.is_file():
-                  continue
-              try:
-                  content = path.read_text(encoding="utf-8")
-              except (UnicodeDecodeError, OSError):
-                  continue
-              for number, line in enumerate(content.splitlines(), 1):
-                  if needle in line:
-                      print(f"LEGACY_WORDMARK_MATCH {path}:{number}: {line.strip()}")
-                      hits += 1
-          print(f"LEGACY_WORDMARK_MATCH_COUNT={hits}")
+          needle = b"R.drawable.newstally_wordmark"
+          matches = []
+          for base, dirs, files in os.walk(root, followlinks=True):
+              dirs.sort()
+              for filename in files:
+                  path = Path(base) / filename
+                  try:
+                      content = path.read_bytes()
+                  except OSError:
+                      continue
+                  if needle in content:
+                      for number, line in enumerate(content.splitlines(), 1):
+                          if needle in line:
+                              print(f"LEGACY_WORDMARK_MATCH {path}:{number}: {line.decode('utf-8', 'replace').strip()}")
+                              matches.append((str(path), number))
+          print(f"LEGACY_WORDMARK_MATCH_COUNT={len(matches)}")
+          if matches:
+              raise SystemExit("The white-background bitmap wordmark is still referenced by Android app source.")
+          print("No legacy bitmap wordmark references found in Android app source.")
           PY
-          if grep -R -Fq 'R.drawable.newstally_wordmark' app/src/main/java; then
-            echo "::error::The white-background bitmap wordmark is still referenced by Android UI source."
-            exit 1
-          fi
           echo "Verified the existing black/blue NewsTally wordmark is retained for launcher and splash, with compact selected-state navigation and full article reader actions."
 
       - name: Verify bundled offline Indian-language UI and unchanged news content
