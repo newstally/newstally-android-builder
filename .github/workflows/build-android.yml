@@ -795,15 +795,18 @@ jobs:
           grep -Fq 'implementation(project(":ntm-design"))' app/build.gradle.kts
           grep -Fq 'include(":app", ":ntm-design")' settings.gradle.kts
           grep -Fq 'NtmDesignTheme(mode = themeMode, content = content)' "$THEME"
-          grep -Fq 'const val NtmDesignVersion = "1.0.0"' "$NTM_THEME"
+          grep -Fq 'const val NtmDesignVersion = "2.0.0"' "$NTM_THEME"
           grep -Fq 'background = NtmColors.LightCanvas' "$NTM_THEME"
           grep -Fq 'background = NtmColors.DarkCanvas' "$NTM_THEME"
           grep -Fq 'surface = NtmColors.DarkSurface' "$NTM_THEME"
+          grep -Fq 'val Brand = Color(0xFF1769E0)' "$NTM_THEME"
+          grep -Fq '"blue": "#1769E0"' ../ntm-design/tokens/ntm.tokens.json
+          grep -Fq '"touchTarget": 48' ../ntm-design/tokens/ntm.tokens.json
           grep -Fq 'fun NtmIconAction(' "$NTM_COMPONENTS"
           grep -Fq 'fun NtmCategoryTab(' "$NTM_COMPONENTS"
           grep -Fq 'fun NtmSectionHeading(' "$NTM_COMPONENTS"
           grep -Fq 'fun NtmDivider(' "$NTM_COMPONENTS"
-          grep -Fq '"version": "1.0.0"' ../ntm-design/tokens/ntm.tokens.json
+          grep -Fq '"version": "2.0.0"' ../ntm-design/tokens/ntm.tokens.json
           grep -Fq 'repository.trendingSearches' "$APP_UI"
           grep -Fq "repository.search(clean, offset = 0, limit = 50)" "$APP_UI"
           grep -Fq "nextOffset" "$APP_UI"
