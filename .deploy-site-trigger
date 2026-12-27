@@ -1,11 +1,1 @@
-Deploy latest NewsTally main after Liquid Glass UI, scheduled publishing fallback and FCM backend changes.
-NewsTally notification delivery: install the one-minute all-news FCM poller and repair the permission-safe broadcast inbox.
-Refresh deployment with cache-busting main-feed polling for the scheduled FCM notification sender.
-Refresh NewsTally production push payload: headline-only notification with article ID deep-link routing.
-
-Deploy the site after local-only translation cleanup and refreshed regression tests.
-Publish verified NewsTally Android APK metadata 3.00.20 versionCode 71 to the live /apk page after release verification.
-Publish verified NewsTally Android APK metadata 3.00.21 versionCode 72 to the live /apk page after release verification.
-Deploy current NewsTally main with Hindi article translation publisher and locale-aware article reader.
-Deploy the latest NewsTally main with verified Hindi translation reader regression tests.
-Retry NewsTally production deployment after refreshing NETLIFY_AUTH_TOKEN; publish verified APK 3.00.22 and Hindi translation reader.
+Deploy request for NewsTally source commit 23f541c8eeac2205088dcab08124ff632abf921c
