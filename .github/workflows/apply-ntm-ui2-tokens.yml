@@ -1,0 +1,114 @@
+name: Apply NTM UI 2 shared token manifest to private source
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".apply-ntm-ui2-tokens"
+      - "source-patches/ntm-ui2/update_token_manifest.py"
+      - ".github/workflows/apply-ntm-ui2-tokens.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private NewsTally Kotlin-native branch
+        required: true
+        default: feature/feed-quality-v6g-20261225
+        type: string
+      target_branch:
+        description: New private review/release branch
+        required: true
+        default: feature/ntm-ui2-android-release-20261227
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-ntm-ui2-token-manifest
+  cancel-in-progress: false
+
+jobs:
+  apply-token-manifest:
+    if: "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'ntm:apply-tokens') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve private source and target branches
+        id: refs
+        env:
+          INPUT_SOURCE_REF: ${{ inputs.source_ref }}
+          INPUT_TARGET_BRANCH: ${{ inputs.target_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            SOURCE_REF="$INPUT_SOURCE_REF"
+            TARGET_BRANCH="$INPUT_TARGET_BRANCH"
+          else
+            SOURCE_REF="$(sed -n 's/^source_ref=//p' .apply-ntm-ui2-tokens | head -n1)"
+            TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .apply-ntm-ui2-tokens | head -n1)"
+          fi
+          [[ "$SOURCE_REF" =~ ^(main|feature/[A-Za-z0-9._/-]+)$ ]] || { echo "::error::Invalid private source ref."; exit 1; }
+          [[ "$TARGET_BRANCH" =~ ^feature/[A-Za-z0-9._/-]+$ ]] || { echo "::error::Target must be a feature/* branch."; exit 1; }
+          echo "source_ref=$SOURCE_REF" >> "$GITHUB_OUTPUT"
+          echo "target_branch=$TARGET_BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Check out private Kotlin-native NewsTally source via public runner
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ steps.refs.outputs.source_ref }}
+          TARGET_BRANCH: ${{ steps.refs.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
+            echo "::error::SOURCE_REPO_TOKEN is missing from newstally-android-builder Actions secrets."
+            exit 1
+          fi
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-ntm-ui2-token-source"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$SOURCE_REF" --single-branch https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          if git -C "$SOURCE_DIR" ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null 2>&1; then
+            echo "::error::Target branch already exists. Choose a fresh feature/* branch."
+            exit 1
+          fi
+          git -C "$SOURCE_DIR" checkout -b "$TARGET_BRANCH"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
+
+      - name: Apply and validate shared NTM UI 2 tokens
+        run: |
+          set -euo pipefail
+          python -m py_compile source-patches/ntm-ui2/update_token_manifest.py
+          python source-patches/ntm-ui2/update_token_manifest.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          grep -Fq '"version": "2.0.0"' "$SOURCE_DIR/ntm-design/tokens/ntm.tokens.json"
+          grep -Fq '"blue": "#1769E0"' "$SOURCE_DIR/ntm-design/tokens/ntm.tokens.json"
+          grep -Fq '"touchTarget": 48' "$SOURCE_DIR/ntm-design/tokens/ntm.tokens.json"
+          git -C "$SOURCE_DIR" diff --stat
+
+      - name: Commit and sync private release branch
+        env:
+          TARGET_BRANCH: ${{ steps.refs.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          git -C "$SOURCE_DIR" add ntm-design/tokens/ntm.tokens.json
+          git -C "$SOURCE_DIR" diff --cached --check
+          git -C "$SOURCE_DIR" commit -m "feat(ntm): align shared tokens with NTM UI 2"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+          {
+            echo "### NTM UI 2 shared token manifest synced"
+            echo "- Private source: newstally/newstallyv1"
+            echo "- Release branch: $TARGET_BRANCH"
+            echo "- Token manifest version: 2.0.0"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove private checkout from public runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-ntm-ui2-token-source"
