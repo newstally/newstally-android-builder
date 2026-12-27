@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   fix-test:
-    if: "\${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'ntm:fix-design-test') }}"
+    if: "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'ntm:fix-design-test') }}"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -43,11 +43,11 @@ jobs:
         id: refs
         shell: bash
         env:
-          INPUT_TARGET_BRANCH: \${{ inputs.target_branch }}
+          INPUT_TARGET_BRANCH: ${{ inputs.target_branch }}
         run: |
           set -euo pipefail
-          if [[ "\${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-            TARGET_BRANCH="\${INPUT_TARGET_BRANCH}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TARGET_BRANCH="${INPUT_TARGET_BRANCH}"
           else
             TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .fix-ntm-design-test | head -n1)"
           fi
@@ -56,11 +56,11 @@ jobs:
 
       - name: Check out private Android review branch
         env:
-          SOURCE_REPO_TOKEN: \${{ secrets.SOURCE_REPO_TOKEN }}
-          TARGET_BRANCH: \${{ steps.refs.outputs.target_branch }}
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          TARGET_BRANCH: ${{ steps.refs.outputs.target_branch }}
         run: |
           set -euo pipefail
-          if [ -z "\${SOURCE_REPO_TOKEN:-}" ]; then
+          if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
             echo "::error::SOURCE_REPO_TOKEN is missing."
             exit 1
           fi
@@ -82,7 +82,7 @@ jobs:
 
       - name: Commit to private review branch
         env:
-          TARGET_BRANCH: \${{ steps.refs.outputs.target_branch }}
+          TARGET_BRANCH: ${{ steps.refs.outputs.target_branch }}
         run: |
           set -euo pipefail
           git -C "$SOURCE_DIR" add native-android/ntm-design/src/test/java/in/newstally/ntmdesign/NtmDesignTokensTest.kt
