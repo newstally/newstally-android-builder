@@ -646,6 +646,7 @@ jobs:
           grep -Fq 'fun shareStory(item: NewsArticle)' "$APP_UI"
           grep -Fq 'fun copyStoryLink(item: NewsArticle)' "$APP_UI"
           grep -Fq 'fun openStoryOnWeb(item: NewsArticle)' "$APP_UI"
+          grep -R -n -F 'R.drawable.newstally_wordmark' app/src/main/java || true
           if grep -R -Fq 'R.drawable.newstally_wordmark' app/src/main/java; then
             echo "::error::The white-background bitmap wordmark is still referenced by Android UI source."
             exit 1
