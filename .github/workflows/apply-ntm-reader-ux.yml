@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   apply-reader-ux:
-    if: "\${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'ntm:apply-reader-ux') }}"
+    if: "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'ntm:apply-reader-ux') }}"
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -48,13 +48,13 @@ jobs:
         id: refs
         shell: bash
         env:
-          INPUT_SOURCE_REF: \${{ inputs.source_ref }}
-          INPUT_TARGET_BRANCH: \${{ inputs.target_branch }}
+          INPUT_SOURCE_REF: ${{ inputs.source_ref }}
+          INPUT_TARGET_BRANCH: ${{ inputs.target_branch }}
         run: |
           set -euo pipefail
-          if [[ "\${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-            SOURCE_REF="\${INPUT_SOURCE_REF}"
-            TARGET_BRANCH="\${INPUT_TARGET_BRANCH}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            SOURCE_REF="${INPUT_SOURCE_REF}"
+            TARGET_BRANCH="${INPUT_TARGET_BRANCH}"
           else
             SOURCE_REF="$(sed -n 's/^source_ref=//p' .apply-ntm-reader-ux | head -n1)"
             TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .apply-ntm-reader-ux | head -n1)"
@@ -66,12 +66,12 @@ jobs:
 
       - name: Check out private Kotlin-native NewsTally source via public runner
         env:
-          SOURCE_REPO_TOKEN: \${{ secrets.SOURCE_REPO_TOKEN }}
-          SOURCE_REF: \${{ steps.refs.outputs.source_ref }}
-          TARGET_BRANCH: \${{ steps.refs.outputs.target_branch }}
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ steps.refs.outputs.source_ref }}
+          TARGET_BRANCH: ${{ steps.refs.outputs.target_branch }}
         run: |
           set -euo pipefail
-          if [ -z "\${SOURCE_REPO_TOKEN:-}" ]; then
+          if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
             echo "::error::SOURCE_REPO_TOKEN is missing from newstally-android-builder Actions secrets."
             exit 1
           fi
@@ -100,7 +100,7 @@ jobs:
 
       - name: Commit and sync private review branch
         env:
-          TARGET_BRANCH: \${{ steps.refs.outputs.target_branch }}
+          TARGET_BRANCH: ${{ steps.refs.outputs.target_branch }}
         run: |
           set -euo pipefail
           git -C "$SOURCE_DIR" add \
