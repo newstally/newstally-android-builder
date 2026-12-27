@@ -1,3 +1,4 @@
+# 2026-12-28: release signed NTM UI 2 reader accessibility update from merged native source branch.
 # 2026-12-24: retry signed release using Google-hosted Maven Central mirrors after upstream 429 throttling.
 # 2026-12-24: replace downloadable ML Kit translation with bundled offline Indian-language UI phrases.
 # 2026-12-24: rebuild with Google Maven Central mirror after upstream 429 responses.
