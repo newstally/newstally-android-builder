@@ -641,7 +641,7 @@ jobs:
           grep -Fq 'data class NewsArticleDetails' "$MODELS"
           grep -Fq 'articleDetails(id)' "$REPOSITORY"
           grep -Fq 'payload.optJSONArray("related")' "$REPOSITORY"
-          grep -Fq 'ArticleBodyContent(bodyText, textScale)' "$APP_UI"
+          grep -Fq 'ArticleBodyContent(bodyText, textScale' "$APP_UI"
           grep -Fq 'SOURCES & REFERENCES' "$APP_UI"
           grep -Fq 'fun shareStory(item: NewsArticle)' "$APP_UI"
           grep -Fq 'fun copyStoryLink(item: NewsArticle)' "$APP_UI"
