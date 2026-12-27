@@ -67,8 +67,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: ${{ runner.temp }}/newstally-ntm-ui2-site/package-lock.json
 
       - name: Install locked dependencies
         working-directory: ${{ runner.temp }}/newstally-ntm-ui2-site
