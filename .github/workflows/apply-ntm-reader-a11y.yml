@@ -1,0 +1,107 @@
+name: Apply NTM reader accessibility follow-up to native Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".apply-ntm-reader-a11y"
+      - "source-patches/ntm-reader-a11y/**"
+      - ".github/workflows/apply-ntm-reader-a11y.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private NewsTally Android source branch to extend
+        required: true
+        default: feature/ntm-ui2-android-release-20261227
+        type: string
+      target_branch:
+        description: New private review branch
+        required: true
+        default: feature/ntm-reader-a11y-20261227
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-ntm-reader-a11y
+  cancel-in-progress: false
+
+jobs:
+  apply-reader-a11y:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout public builder patch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve source and target refs
+        id: refs
+        shell: bash
+        env:
+          INPUT_SOURCE_REF: ${{ inputs.source_ref }}
+          INPUT_TARGET_BRANCH: ${{ inputs.target_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            SOURCE_REF="${INPUT_SOURCE_REF}"
+            TARGET_BRANCH="${INPUT_TARGET_BRANCH}"
+          else
+            SOURCE_REF="$(sed -n 's/^source_ref=//p' .apply-ntm-reader-a11y | head -n1)"
+            TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .apply-ntm-reader-a11y | head -n1)"
+          fi
+          [[ "$SOURCE_REF" =~ ^(main|feature/[A-Za-z0-9._/-]+)$ ]]
+          [[ "$TARGET_BRANCH" =~ ^feature/[A-Za-z0-9._/-]+$ ]]
+          echo "source_ref=$SOURCE_REF" >> "$GITHUB_OUTPUT"
+          echo "target_branch=$TARGET_BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout private Android source through public runner
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ steps.refs.outputs.source_ref }}
+          TARGET_BRANCH: ${{ steps.refs.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-reader-a11y"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$SOURCE_REF" --single-branch https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          if git -C "$SOURCE_DIR" ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null 2>&1; then
+            echo "::error::Target branch already exists; choose a new feature branch."
+            exit 1
+          fi
+          git -C "$SOURCE_DIR" checkout -b "$TARGET_BRANCH"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
+
+      - name: Apply and validate the reader accessibility patch
+        run: |
+          set -euo pipefail
+          python -m py_compile source-patches/ntm-reader-a11y/apply_reader_a11y.py
+          python source-patches/ntm-reader-a11y/apply_reader_a11y.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" diff --stat
+
+      - name: Commit and push private review branch
+        env:
+          TARGET_BRANCH: ${{ steps.refs.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          git -C "$SOURCE_DIR" add native-android/app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
+          git -C "$SOURCE_DIR" diff --cached --check
+          git -C "$SOURCE_DIR" commit -m "a11y(android): enlarge article reader controls"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+          echo "Android changes staged on private review branch: $TARGET_BRANCH" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove private checkout from public runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-reader-a11y"
