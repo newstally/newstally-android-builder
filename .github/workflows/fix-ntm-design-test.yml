@@ -1,0 +1,103 @@
+name: Fix NTM design version unit test
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".fix-ntm-design-test"
+      - "source-patches/ntm-ui2/fix_design_version_test.py"
+      - ".github/workflows/fix-ntm-design-test.yml"
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: Existing private Android review branch to update
+        required: true
+        default: feature/ntm-research-ux-android-20261228
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-ntm-design-test-fix
+  cancel-in-progress: false
+
+jobs:
+  fix-test:
+    if: "\${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'ntm:fix-design-test') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve private target branch
+        id: refs
+        shell: bash
+        env:
+          INPUT_TARGET_BRANCH: \${{ inputs.target_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "\${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TARGET_BRANCH="\${INPUT_TARGET_BRANCH}"
+          else
+            TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .fix-ntm-design-test | head -n1)"
+          fi
+          [[ "$TARGET_BRANCH" =~ ^feature/[A-Za-z0-9._/-]+$ ]] || { echo "::error::Target must be a feature/* branch."; exit 1; }
+          echo "target_branch=$TARGET_BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Check out private Android review branch
+        env:
+          SOURCE_REPO_TOKEN: \${{ secrets.SOURCE_REPO_TOKEN }}
+          TARGET_BRANCH: \${{ steps.refs.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          if [ -z "\${SOURCE_REPO_TOKEN:-}" ]; then
+            echo "::error::SOURCE_REPO_TOKEN is missing."
+            exit 1
+          fi
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-design-test-fix"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$TARGET_BRANCH" --single-branch https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
+
+      - name: Fix and validate stale design-token assertion
+        run: |
+          set -euo pipefail
+          python -m py_compile source-patches/ntm-ui2/fix_design_version_test.py
+          python source-patches/ntm-ui2/fix_design_version_test.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" diff --stat
+
+      - name: Commit to private review branch
+        env:
+          TARGET_BRANCH: \${{ steps.refs.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          git -C "$SOURCE_DIR" add native-android/ntm-design/src/test/java/in/newstally/ntmdesign/NtmDesignTokensTest.kt
+          if git -C "$SOURCE_DIR" diff --cached --quiet; then
+            echo "No changes needed."
+            exit 0
+          fi
+          git -C "$SOURCE_DIR" commit -m "test(android): align design version assertion with NTM UI 2"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+          {
+            echo "### NTM design unit-test assertion corrected"
+            echo "- Private source branch: $TARGET_BRANCH"
+            echo "- Updated stale 1.0.0 assertion to 2.0.0."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove private checkout
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-design-test-fix"
