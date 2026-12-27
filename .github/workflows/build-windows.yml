@@ -1,0 +1,92 @@
+name: Build NewsTally Native Windows App
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".build-windows-trigger"
+      - ".github/workflows/build-windows.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private NewsTally native Windows branch or tag
+        required: true
+        default: feature/native-windows-app-20261228
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-native-windows-build
+  cancel-in-progress: true
+
+jobs:
+  build-native-windows:
+    if: "${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release(windows):') || startsWith(github.event.head_commit.message, 'fix(windows):'))) }}"
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - name: Check out public builder control files
+        uses: actions/checkout@v4
+
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Locate Visual Studio MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Fetch private native Windows source
+        shell: pwsh
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF_INPUT: ${{ inputs.source_ref }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sourceRef = $env:SOURCE_REF_INPUT
+          if ([string]::IsNullOrWhiteSpace($sourceRef)) {
+            $sourceRef = (Get-Content "$env:GITHUB_WORKSPACE/.build-windows-trigger" -Raw).Trim()
+          }
+          if ([string]::IsNullOrWhiteSpace($sourceRef)) { throw "A private source branch/tag is required." }
+          if ([string]::IsNullOrWhiteSpace($env:SOURCE_REPO_TOKEN)) { throw "SOURCE_REPO_TOKEN is missing from the public builder repository secrets." }
+          $sourceDir = Join-Path $env:RUNNER_TEMP "newstally-native-windows-source"
+          New-Item -ItemType Directory -Force -Path $sourceDir | Out-Null
+          git -C $sourceDir init
+          git -C $sourceDir remote add origin "https://github.com/newstally/newstallyv1.git"
+          $auth = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:SOURCE_REPO_TOKEN"))
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" -C $sourceDir fetch --depth 1 origin $sourceRef
+          git -C $sourceDir checkout --detach FETCH_HEAD
+          $solution = Join-Path $sourceDir "native-windows/NewsTally.Windows.sln"
+          $project = Join-Path $sourceDir "native-windows/src/NewsTally.Windows/NewsTally.Windows.csproj"
+          if (!(Test-Path $solution) -or !(Test-Path $project)) { throw "Selected source ref does not contain the native WinUI 3 solution." }
+          $sourceSha = (git -C $sourceDir rev-parse HEAD).Trim()
+          "SOURCE_DIR=$sourceDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE_SHA=$sourceSha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE_REF=$sourceRef" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Fetched private native Windows source $sourceRef ($sourceSha)"
+
+      - name: Restore and build packaged WinUI 3 application
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          dotnet --info
+          $solution = Join-Path $env:SOURCE_DIR "native-windows/NewsTally.Windows.sln"
+          $packageDir = Join-Path $env:RUNNER_TEMP "NewsTally-MSIX"
+          New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
+          & msbuild $solution /restore /m /p:Configuration=Release /p:Platform=x64 /p:WindowsPackageType=MSIX /p:WindowsAppSDKSelfContained=true /p:GenerateAppxPackageOnBuild=true /p:AppxPackageSigningEnabled=false /p:AppxBundle=Always "/p:AppxBundlePlatforms=x64|arm64" "/p:AppxPackageDir=$packageDir\"
+          if ($LASTEXITCODE -ne 0) { throw "Native Windows MSIX build failed with exit code $LASTEXITCODE." }
+          $packages = @(Get-ChildItem -Path $packageDir -Recurse -File | Where-Object { $_.Extension -in ".msix", ".msixbundle", ".msixupload" })
+          if ($packages.Count -eq 0) { throw "MSBuild completed but no MSIX package was found under $packageDir." }
+          $packages | ForEach-Object { Write-Host ("Package: " + $_.FullName + " (" + $_.Length + " bytes)") }
+          @("Product=NewsTally", "Framework=WinUI 3 / Windows App SDK", "SourceRef=$env:SOURCE_REF", "SourceCommit=$env:SOURCE_SHA", "BuildConfiguration=Release", "PackageSigning=Disabled", "StoreCertification=Not performed") | Set-Content -Path (Join-Path $packageDir "build-metadata.txt") -Encoding utf8
+
+      - name: Publish native MSIX build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: newstally-native-windows-msix
+          path: ${{ runner.temp }}/NewsTally-MSIX/**
+          if-no-files-found: error
+          retention-days: 14
