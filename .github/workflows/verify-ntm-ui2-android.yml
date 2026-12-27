@@ -92,13 +92,14 @@ jobs:
 
       - name: Compile NTM design module and native app
         working-directory: ${{ runner.temp }}/newstally-ntm-ui2-android/native-android
-        run: gradle --no-daemon --stacktrace :ntm-design:compileDebugKotlin :app:compileDebugKotlin
+        run: gradle --no-daemon --stacktrace :ntm-design:testDebugUnitTest :app:testDebugUnitTest :ntm-design:compileDebugKotlin :app:compileDebugKotlin
 
       - name: Report compile-only verification
         run: |
           {
-            echo "### NTM UI 2 Android compile passed"
+            echo "### NTM UI 2 Android unit tests and compile passed"
             echo "- Source branch: ${{ steps.refs.outputs.source_ref }}"
+            echo "- Passed :ntm-design:testDebugUnitTest and :app:testDebugUnitTest."
             echo "- Compiled :ntm-design:compileDebugKotlin and :app:compileDebugKotlin."
             echo "- No signed APK, app release or production deployment was created."
           } >> "$GITHUB_STEP_SUMMARY"
