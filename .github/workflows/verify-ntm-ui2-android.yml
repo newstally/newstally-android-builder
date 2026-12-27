@@ -28,6 +28,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 70
     steps:
+      - name: Check out public builder marker
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Resolve source ref
         id: refs
         env:
