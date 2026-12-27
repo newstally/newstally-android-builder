@@ -18,7 +18,7 @@ on:
       target_branch:
         description: New private feature branch for NTM UI 2
         required: true
-        default: feature/ntm-ui2-20261227
+        default: feature/ntm-ui2-android-20261227
         type: string
 
 permissions:
