@@ -1,0 +1,123 @@
+name: Apply NTM reader accessibility to native Android source
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".apply-ntm-reader-ux"
+      - "source-patches/ntm-ui2/apply_reader_ux.py"
+      - ".github/workflows/apply-ntm-reader-ux.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private NewsTally NTM UI 2 Android source branch
+        required: true
+        default: feature/ntm-ui2-android-release-20261227
+        type: string
+      target_branch:
+        description: New private feature branch for reader accessibility changes
+        required: true
+        default: feature/ntm-research-ux-android-20261228
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-ntm-reader-ux-source-sync
+  cancel-in-progress: false
+
+jobs:
+  apply-reader-ux:
+    if: "\${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'ntm:apply-reader-ux') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve source and target branches
+        id: refs
+        shell: bash
+        env:
+          INPUT_SOURCE_REF: \${{ inputs.source_ref }}
+          INPUT_TARGET_BRANCH: \${{ inputs.target_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "\${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            SOURCE_REF="\${INPUT_SOURCE_REF}"
+            TARGET_BRANCH="\${INPUT_TARGET_BRANCH}"
+          else
+            SOURCE_REF="$(sed -n 's/^source_ref=//p' .apply-ntm-reader-ux | head -n1)"
+            TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .apply-ntm-reader-ux | head -n1)"
+          fi
+          [[ "$SOURCE_REF" =~ ^(main|feature/[A-Za-z0-9._/-]+)$ ]] || { echo "::error::Use main or a feature/* source ref."; exit 1; }
+          [[ "$TARGET_BRANCH" =~ ^feature/[A-Za-z0-9._/-]+$ ]] || { echo "::error::Target must be a feature/* branch."; exit 1; }
+          echo "source_ref=$SOURCE_REF" >> "$GITHUB_OUTPUT"
+          echo "target_branch=$TARGET_BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Check out private Kotlin-native NewsTally source via public runner
+        env:
+          SOURCE_REPO_TOKEN: \${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: \${{ steps.refs.outputs.source_ref }}
+          TARGET_BRANCH: \${{ steps.refs.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          if [ -z "\${SOURCE_REPO_TOKEN:-}" ]; then
+            echo "::error::SOURCE_REPO_TOKEN is missing from newstally-android-builder Actions secrets."
+            exit 1
+          fi
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-reader-ux-source"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$SOURCE_REF" --single-branch https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          if git -C "$SOURCE_DIR" ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null 2>&1; then
+            echo "::error::Target branch already exists. Choose a new feature/* branch."
+            exit 1
+          fi
+          git -C "$SOURCE_DIR" checkout -b "$TARGET_BRANCH"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
+
+      - name: Apply and statically validate reader accessibility
+        run: |
+          set -euo pipefail
+          python -m py_compile source-patches/ntm-ui2/apply_reader_ux.py
+          python source-patches/ntm-ui2/apply_reader_ux.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" diff --stat
+          grep -q 'booleanPreferencesKey("reader_comfort_mode")' "$SOURCE_DIR/native-android/app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
+          grep -q 'ArticleBodyContent(bodyText, textScale, comfortableReading)' "$SOURCE_DIR/native-android/app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+
+      - name: Commit and sync private review branch
+        env:
+          TARGET_BRANCH: \${{ steps.refs.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          git -C "$SOURCE_DIR" add \
+            native-android/app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt \
+            native-android/app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt \
+            native-android/docs/NTM_UI_2.md
+          git -C "$SOURCE_DIR" diff --cached --check
+          git -C "$SOURCE_DIR" commit -m "feat(android): add persistent comfortable reader preferences"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+          {
+            echo "### NTM native reader accessibility staged"
+            echo "- Private source: newstally/newstallyv1"
+            echo "- Review branch: $TARGET_BRANCH"
+            echo "- Commit: $(git -C "$SOURCE_DIR" rev-parse HEAD)"
+            echo "- No APK was built or published by this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove private checkout from public runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-reader-ux-source"
