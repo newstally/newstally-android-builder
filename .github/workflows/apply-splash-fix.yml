@@ -1,0 +1,79 @@
+name: Apply NewsTally splash logo fix to Android review branch
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".apply-splash-fix"
+      - "source-patches/splash-fix/**"
+      - ".github/workflows/apply-splash-fix.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private Android source branch to extend
+        required: true
+        default: feature/live-news-states-ut-android-20261228
+        type: string
+      target_branch:
+        description: New private review branch
+        required: true
+        default: feature/splash-logo-fix-android-20261228
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-apply-splash-fix
+  cancel-in-progress: false
+
+jobs:
+  apply-splash-fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Clone private Android branch, apply splash logo fix, and push review branch
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ inputs.source_ref || 'feature/live-news-states-ut-android-20261228' }}
+          TARGET_BRANCH: ${{ inputs.target_branch || 'feature/splash-logo-fix-android-20261228' }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          [[ "$SOURCE_REF" =~ ^(main|feature/[A-Za-z0-9._/-]+)$ ]]
+          [[ "$TARGET_BRANCH" =~ ^feature/[A-Za-z0-9._/-]+$ ]]
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-splash-fix"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$SOURCE_REF" --single-branch https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          if git -C "$SOURCE_DIR" ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null 2>&1; then
+            echo "Review branch $TARGET_BRANCH already exists; skipping."
+            exit 0
+          fi
+          git -C "$SOURCE_DIR" checkout -b "$TARGET_BRANCH"
+          python -m py_compile source-patches/splash-fix/apply_splash_fix.py
+          python source-patches/splash-fix/apply_splash_fix.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" add \
+            native-android/app/src/main/res/drawable-nodpi/newstally_wordmark.png \
+            native-android/app/src/main/res/drawable/newstally_splash_logo.xml \
+            native-android/app/src/main/res/values/themes.xml \
+            native-android/app/src/main/res/values-night/themes.xml
+          git -C "$SOURCE_DIR" commit -m "fix(android): use centered 1080x1080 transparent NewsTally wordmark for splash screen"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+
+      - name: Remove private checkout from public runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-splash-fix"
