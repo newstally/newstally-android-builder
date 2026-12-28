@@ -411,7 +411,7 @@ jobs:
               }
 
               private suspend fun googleTranslateLong(text: String, targetLang: String): String {
-                  val paras = text.split(Regex("\\n{2,}")).map { it.trim() }.filter { it.isNotBlank() }
+                  val paras = text.split(Regex("\\\\n{2,}")).map { it.trim() }.filter { it.isNotBlank() }
                   if (paras.isEmpty()) return ""
                   val chunks = mutableListOf<String>()
                   var buf = StringBuilder()
@@ -420,12 +420,12 @@ jobs:
                           chunks.add(buf.toString())
                           buf = StringBuilder(p.take(1400))
                       } else {
-                          if (buf.isNotEmpty()) buf.append("\n\n")
+                          if (buf.isNotEmpty()) buf.append("\\n\\n")
                           buf.append(p.take(1400))
                       }
                   }
                   if (buf.isNotEmpty()) chunks.add(buf.toString())
-                  return chunks.joinToString("\n\n") { googleTranslateChunk(it, targetLang) }
+                  return chunks.joinToString("\\n\\n") { googleTranslateChunk(it, targetLang) }
               }
 
               suspend fun articleTranslation(id: String, language: String = "hin", sourceArticle: NewsArticle? = null): NewsArticleTranslation {
