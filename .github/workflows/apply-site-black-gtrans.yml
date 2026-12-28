@@ -1,0 +1,77 @@
+name: Apply free Google Translate and true-black dark mode to website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".apply-site-black-gtrans"
+      - "source-patches/site-black-gtrans/**"
+      - ".github/workflows/apply-site-black-gtrans.yml"
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: Private NewsTally branch to update (main or feature/*)
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-apply-site-black-gtrans
+  cancel-in-progress: false
+
+jobs:
+  apply-site-black-gtrans:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Clone private repo, apply patch, test and push
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          TARGET_BRANCH: ${{ inputs.target_branch || 'main' }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          [[ "$TARGET_BRANCH" =~ ^(main|feature/[A-Za-z0-9._/-]+)$ ]]
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-site-black-gtrans"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$TARGET_BRANCH" --single-branch --depth 1 https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+
+          python -m py_compile source-patches/site-black-gtrans/apply_site_black_gtrans.py
+          python source-patches/site-black-gtrans/apply_site_black_gtrans.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+
+          (
+            cd "$SOURCE_DIR"
+            npm ci
+            npm test -- --reporter=dot
+            npm run build
+          )
+
+          git -C "$SOURCE_DIR" add src/lib/freeGoogleTranslate.js src/pages/NewsOpen.jsx src/index.css
+          git -C "$SOURCE_DIR" commit -m "feat(site): switch article translation to free Google Translate and use true-black dark mode"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+
+      - name: Remove private checkout from public runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-site-black-gtrans"

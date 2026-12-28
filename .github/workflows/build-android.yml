@@ -375,25 +375,91 @@ jobs:
               repo,
               '    private val mainApi = "https://newstally-api.newstallyofficial.workers.dev"\n',
               '    private val mainApi = "https://newstally-api.newstallyofficial.workers.dev"\n'
-              '    private val translationApi = "https://newstally-translation-gateway.newstallyofficial.workers.dev"\n',
+              '    private val translationApi = "https://translate.googleapis.com"\n'
+              '    private val translationMemoryCache = mutableMapOf<String, NewsArticleTranslation>()\n',
               "translation API endpoint",
           )
           repo_method = """    suspend fun article(id: String): NewsArticle = articleDetails(id).article
 
-              suspend fun articleTranslation(id: String, language: String = "hin"): NewsArticleTranslation {
-                  require(language == "hin") { "Only Hindi article translations are enabled in this release." }
-                  val safeId = id.trim()
-                  require(safeId.isNotBlank()) { "Article id is missing." }
-                  val encodedId = URLEncoder.encode(safeId, "UTF-8")
-                  val payload = getJson(translationApi, "/v1/articles/" + encodedId, mapOf("lang" to language))
-                  val body = payload.optString("translated_body").trim()
-                  if (body.isBlank()) throw IOException("The Hindi translation is not available yet.")
-                  return NewsArticleTranslation(
-                      targetLanguage = payload.optString("target_language", language),
-                      title = payload.optString("translated_title"),
-                      summary = payload.optString("translated_summary"),
-                      body = body,
+              private suspend fun googleTranslateChunk(text: String, targetLang: String): String = withContext(Dispatchers.IO) {
+                  val trimmed = text.trim()
+                  if (trimmed.isBlank()) return@withContext ""
+                  val url = (translationApi + "/translate_a/single").toHttpUrl().newBuilder()
+                      .addQueryParameter("client", "gtx")
+                      .addQueryParameter("sl", "auto")
+                      .addQueryParameter("tl", targetLang)
+                      .addQueryParameter("dt", "t")
+                      .addQueryParameter("q", trimmed)
+                      .build()
+                  val request = Request.Builder()
+                      .url(url)
+                      .header("Accept", "application/json")
+                      .header("User-Agent", "Mozilla/5.0")
+                      .get()
+                      .build()
+                  client.newCall(request).execute().use { response ->
+                      if (!response.isSuccessful) throw IOException("Google Translate returned ${response.code}.")
+                      val root = JSONArray(response.body?.string().orEmpty())
+                      val sentences = root.optJSONArray(0) ?: return@use trimmed
+                      buildString {
+                          for (i in 0 until sentences.length()) {
+                              val part = sentences.optJSONArray(i)?.optString(0).orEmpty()
+                              append(part)
+                          }
+                      }.ifBlank { trimmed }
+                  }
+              }
+
+              private suspend fun googleTranslateLong(text: String, targetLang: String): String {
+                  val paras = text.split(Regex("\\n{2,}")).map { it.trim() }.filter { it.isNotBlank() }
+                  if (paras.isEmpty()) return ""
+                  val chunks = mutableListOf<String>()
+                  var buf = StringBuilder()
+                  for (p in paras) {
+                      if (buf.isNotEmpty() && buf.length + p.length + 2 > 1400) {
+                          chunks.add(buf.toString())
+                          buf = StringBuilder(p.take(1400))
+                      } else {
+                          if (buf.isNotEmpty()) buf.append("\n\n")
+                          buf.append(p.take(1400))
+                      }
+                  }
+                  if (buf.isNotEmpty()) chunks.add(buf.toString())
+                  return chunks.joinToString("\n\n") { googleTranslateChunk(it, targetLang) }
+              }
+
+              suspend fun articleTranslation(id: String, language: String = "hin", sourceArticle: NewsArticle? = null): NewsArticleTranslation {
+                  val tl = when (language.lowercase()) {
+                      "hin", "hi" -> "hi"
+                      "ben", "bn" -> "bn"
+                      "tam", "ta" -> "ta"
+                      "tel", "te" -> "te"
+                      "mar", "mr" -> "mr"
+                      "guj", "gu" -> "gu"
+                      "kan", "kn" -> "kn"
+                      "mal", "ml" -> "ml"
+                      "pan", "pa" -> "pa"
+                      "urd", "ur" -> "ur"
+                      "ori", "or" -> "or"
+                      "asm", "as" -> "as"
+                      else -> if (language.length == 2) language.lowercase() else "hi"
+                  }
+                  val cacheKey = "${tl}:${id.trim()}"
+                  translationMemoryCache[cacheKey]?.let { return it }
+                  val src = sourceArticle ?: articleDetails(id.trim()).article
+                  val bodySrc = src.body.ifBlank { src.description }
+                  val translatedTitle = googleTranslateChunk(src.title, tl)
+                  val translatedSummary = if (src.summary.isNotBlank()) googleTranslateChunk(src.summary, tl) else ""
+                  val translatedBody = if (bodySrc.isNotBlank()) googleTranslateLong(bodySrc, tl) else ""
+                  val result = NewsArticleTranslation(
+                      targetLanguage = language,
+                      title = translatedTitle.ifBlank { src.title },
+                      summary = translatedSummary.ifBlank { src.summary },
+                      body = translatedBody.ifBlank { bodySrc },
                   )
+                  if (translationMemoryCache.size > 40) translationMemoryCache.clear()
+                  translationMemoryCache[cacheKey] = result
+                  return result
               }
 
               suspend fun search(query: String, offset: Int = 0, limit: Int = 50): SearchResultsPage {
@@ -426,21 +492,22 @@ jobs:
 
           effect_anchor = """    fun canonicalUrl(item: NewsArticle): String =
           """
-          effect_code = '''    LaunchedEffect(selected?.id, translationLanguage) {
+          effect_code = '''    LaunchedEffect(selected?.id, article?.id, translationLanguage) {
               val id = selected?.id ?: return@LaunchedEffect
-              if (selected?.isLiveNews == true || translationLanguage == "original") {
+              if (translationLanguage == "original") {
                   translatedArticle = null
                   translationError = ""
                   translationLoading = false
                   return@LaunchedEffect
               }
+              val current = article ?: selected ?: return@LaunchedEffect
               translationLoading = true
               translationError = ""
               try {
-                  translatedArticle = repository.articleTranslation(id, "hin")
+                  translatedArticle = repository.articleTranslation(id, translationLanguage, current)
               } catch (exception: Exception) {
                   translatedArticle = null
-                  translationError = "Hindi translation is not available yet."
+                  translationError = "Translation could not be loaded right now."
               } finally {
                   translationLoading = false
               }
@@ -523,8 +590,8 @@ jobs:
           MODELS="app/src/main/java/in/newstally/app/data/NewsTallyModels.kt"
           REPOSITORY="app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt"
           grep -Fq 'NewsArticleTranslation' "$MODELS"
-          grep -Fq 'articleTranslation(id, "hin")' "$APP_UI"
-          grep -Fq 'translationApi = "https://newstally-translation-gateway.newstallyofficial.workers.dev"' "$REPOSITORY"
+          grep -Fq 'articleTranslation(id, translationLanguage, current)' "$APP_UI"
+          grep -Fq 'translationApi = "https://translate.googleapis.com"' "$REPOSITORY"
           grep -Fq 'translationLanguage == "hin"' "$APP_UI"
           grep -Fq 'if (articleLanguage == "hi") "hin" else "original"' "$APP_UI"
           grep -Fq 'हिन्दी' "$APP_UI"
