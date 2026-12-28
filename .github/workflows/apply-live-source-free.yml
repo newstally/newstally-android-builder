@@ -1,0 +1,102 @@
+name: Apply Live News source-free NewsTally Desk patch to private main
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".apply-live-source-free"
+      - "source-patches/live-source-free/**"
+      - ".github/workflows/apply-live-source-free.yml"
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: Private NewsTally branch to update (main or feature/*)
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-apply-live-source-free
+  cancel-in-progress: false
+
+jobs:
+  apply-live-source-free:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Resolve target branch
+        id: ref
+        shell: bash
+        env:
+          INPUT_TARGET: ${{ inputs.target_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TARGET_BRANCH="${INPUT_TARGET}"
+          else
+            TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .apply-live-source-free | head -n1)"
+          fi
+          [[ "$TARGET_BRANCH" =~ ^(main|feature/[A-Za-z0-9._/-]+)$ ]] || { echo "::error::Target must be main or feature/*."; exit 1; }
+          echo "target_branch=$TARGET_BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Clone private repo, apply source-free patch, test and push
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          TARGET_BRANCH: ${{ steps.ref.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-live-source-free"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$TARGET_BRANCH" --single-branch --depth 1 https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+
+          python -m py_compile source-patches/live-source-free/apply_live_source_free.py
+          python source-patches/live-source-free/apply_live_source_free.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" status --short
+
+          if git -C "$SOURCE_DIR" diff --quiet; then
+            echo "Patch already applied; nothing to commit."
+            exit 0
+          fi
+
+          (
+            cd "$SOURCE_DIR"
+            npm ci
+            npm test -- --reporter=dot
+            npm run build
+          )
+
+          git -C "$SOURCE_DIR" add \
+            src/pages/LiveNews.jsx \
+            src/pages/LiveNewsArticle.jsx \
+            netlify/edge-functions/social-meta.js \
+            src/__tests__/seoRoutes.test.js
+          git -C "$SOURCE_DIR" diff --cached --check
+          git -C "$SOURCE_DIR" commit -m "feat(live-news): display Internet · NewsTally Desk and remove third-party source links"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+
+      - name: Remove private checkout from public runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-live-source-free"
