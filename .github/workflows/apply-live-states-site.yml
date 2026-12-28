@@ -91,7 +91,8 @@ jobs:
           git -C "$SOURCE_DIR" add \
             src/pages/LiveNews.jsx \
             src/pages/LiveNewsArticle.jsx \
-            src/styles/live-news.css
+            src/styles/live-news.css \
+            src/__tests__/offlineFallback.test.js
           git -C "$SOURCE_DIR" diff --cached --check
           git -C "$SOURCE_DIR" commit -m "feat(live-news): add Google News-style State & UT selector, stats card and tags UX"
           git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"

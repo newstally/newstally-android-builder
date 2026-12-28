@@ -522,6 +522,16 @@ def patch_live_news_css(root: Path) -> None:
     print("[ok]   live-news.css state selector, stats grid, and chips styles")
 
 
+def patch_offline_fallback_test(root: Path) -> None:
+    path = root / "src" / "__tests__" / "offlineFallback.test.js"
+    replace_exact(
+        path,
+        "expect(live).toContain(\"writeOfflineCache('live:' + (category || 'All') + ':'\")",
+        "expect(live).toContain(\"writeOfflineCache('live:' + (stateCode || 'ALL') + ':' + (category || 'All') + ':'\")",
+        "offlineFallback.test.js state-aware cache key",
+    )
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit("Usage: apply_live_states_site.py <repo-root>")
@@ -529,6 +539,7 @@ def main() -> None:
     patch_live_news_page(root)
     patch_live_news_article(root)
     patch_live_news_css(root)
+    patch_offline_fallback_test(root)
     print("Live News States & UTs UI/UX patch applied successfully.")
 
 
