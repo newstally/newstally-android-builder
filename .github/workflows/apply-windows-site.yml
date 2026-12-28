@@ -1,0 +1,119 @@
+name: Apply Windows /app download page to private repo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".apply-windows-site"
+      - "source-patches/windows-app/apply_windows_site.py"
+      - "source-patches/windows-app/WindowsAppPage.jsx"
+      - "source-patches/windows-app/WindowsAppPage.css"
+      - "source-patches/windows-app/windowsAppPage.test.js"
+      - ".github/workflows/apply-windows-site.yml"
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: Private NewsTally branch to update (main or feature/*)
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-apply-windows-site
+  cancel-in-progress: false
+
+jobs:
+  apply-windows-site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Resolve target branch
+        id: ref
+        shell: bash
+        env:
+          INPUT_TARGET: ${{ inputs.target_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TARGET_BRANCH="${INPUT_TARGET}"
+          else
+            TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .apply-windows-site | head -n1)"
+          fi
+          [[ "$TARGET_BRANCH" =~ ^(main|feature/[A-Za-z0-9._/-]+)$ ]] || { echo "::error::Target must be main or feature/*."; exit 1; }
+          echo "target_branch=$TARGET_BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Clone private repo and apply /app page patch
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          TARGET_BRANCH: ${{ steps.ref.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-windows-site"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$TARGET_BRANCH" --single-branch --depth 1 https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+
+          python -m py_compile source-patches/windows-app/apply_windows_site.py
+          python source-patches/windows-app/apply_windows_site.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" status --short
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
+
+      - name: Validate with npm ci, test suite, and production build
+        working-directory: ${{ runner.temp }}/newstally-windows-site
+        env:
+          VITE_NEWS_API_URL: https://newstally-api.newstallyofficial.workers.dev
+          VITE_LIVE_NEWS_API_URL: https://newstally-live-news.newstallyofficial.workers.dev
+          VITE_EDUCATION_API_URL: https://newstally-education.newstallyofficial.workers.dev
+          VITE_IPL_API_URL: https://newstally-ipl-api.newstallyofficial.workers.dev
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm test -- --reporter=dot
+          npm run build
+
+      - name: Commit and push verified /app changes to private repo
+        env:
+          TARGET_BRANCH: ${{ steps.ref.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          git -C "$SOURCE_DIR" add \
+            src/App.jsx \
+            src/pages/WindowsAppPage.jsx \
+            src/pages/WindowsAppPage.css \
+            src/__tests__/windowsAppPage.test.js \
+            netlify.toml \
+            public/_redirects
+          if git -C "$SOURCE_DIR" diff --cached --quiet; then
+            echo "No /app site changes to commit on $TARGET_BRANCH."
+          else
+            git -C "$SOURCE_DIR" diff --cached --check
+            git -C "$SOURCE_DIR" commit -m "feat(web): launch NewsTally Windows app download page at /app"
+            git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+            echo "Pushed verified /app page changes to newstally/newstallyv1 ($TARGET_BRANCH)."
+          fi
+
+      - name: Remove private checkout from public runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-windows-site"
