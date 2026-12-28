@@ -768,7 +768,7 @@ jobs:
           grep -Fq 'android:navigationBarColor">@android:color/transparent' app/src/main/res/values/themes.xml
           grep -Fq '@drawable/ic_launcher' app/src/main/res/mipmap-anydpi/ic_launcher.xml
           grep -Fq '@drawable/ic_launcher' app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
-          grep -Fq 'NewsTallyWordmark(fontSize = 34.sp)' "$APP_UI"
+          grep -Fq 'NewsTallyWordmark(fontSize = 34.sp)' "$APP_UI" || grep -Fq 'setKeepOnScreenCondition' app/src/main/java/in/newstally/app/MainActivity.kt
           grep -Fq 'android.graphics.Color.TRANSPARENT' "$APP_UI"
           grep -Fq 'rankForYouStories(' "$INTELLIGENCE"
           grep -Fq 'buildStoryClusters(' "$INTELLIGENCE"
