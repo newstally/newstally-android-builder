@@ -1,0 +1,80 @@
+name: Apply single splash screen and NTM UI 2.0 branding patch
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".apply-splash-ntm-ui2"
+      - "source-patches/splash-ntm-ui2/**"
+      - ".github/workflows/apply-splash-ntm-ui2.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private Android source branch to extend
+        required: true
+        default: feature/splash-logo-fix-android-20261228
+        type: string
+      target_branch:
+        description: New private review branch
+        required: true
+        default: feature/splash-ntm-ui2-android-20261228
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-apply-splash-ntm-ui2
+  cancel-in-progress: false
+
+jobs:
+  apply-splash-ntm-ui2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Clone private Android branch, apply patch, and push review branch
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ inputs.source_ref || 'feature/splash-logo-fix-android-20261228' }}
+          TARGET_BRANCH: ${{ inputs.target_branch || 'feature/splash-ntm-ui2-android-20261228' }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          [[ "$SOURCE_REF" =~ ^(main|feature/[A-Za-z0-9._/-]+)$ ]]
+          [[ "$TARGET_BRANCH" =~ ^feature/[A-Za-z0-9._/-]+$ ]]
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-splash-ntm-ui2"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$SOURCE_REF" --single-branch https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          if git -C "$SOURCE_DIR" ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null 2>&1; then
+            echo "Review branch $TARGET_BRANCH already exists; skipping."
+            exit 0
+          fi
+          git -C "$SOURCE_DIR" checkout -b "$TARGET_BRANCH"
+          python -m py_compile source-patches/splash-ntm-ui2/apply_splash_ntm_ui2.py
+          python source-patches/splash-ntm-ui2/apply_splash_ntm_ui2.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" add \
+            native-android/app/src/main/res/drawable-nodpi/newstally_splash_branding.png \
+            native-android/app/src/main/res/values-v31/themes.xml \
+            native-android/app/src/main/res/values-night-v31/themes.xml \
+            native-android/app/src/main/java/in/newstally/app/MainActivity.kt \
+            native-android/app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
+          git -C "$SOURCE_DIR" commit -m "feat(android): single system splash screen with NTM UI 2.0 branding"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+
+      - name: Remove private checkout from public runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-splash-ntm-ui2"
