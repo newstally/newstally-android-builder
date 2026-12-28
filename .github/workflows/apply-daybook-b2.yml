@@ -1,0 +1,103 @@
+name: Apply Daybook B2 fetch patch to private main
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".apply-daybook-b2"
+      - "source-patches/daybook-b2/**"
+      - ".github/workflows/apply-daybook-b2.yml"
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: Private NewsTally branch to update (main or feature/*)
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-apply-daybook-b2
+  cancel-in-progress: false
+
+jobs:
+  apply-daybook-b2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Resolve target branch
+        id: ref
+        shell: bash
+        env:
+          INPUT_TARGET: ${{ inputs.target_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TARGET_BRANCH="${INPUT_TARGET}"
+          else
+            TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .apply-daybook-b2 | head -n1)"
+          fi
+          [[ "$TARGET_BRANCH" =~ ^(main|feature/[A-Za-z0-9._/-]+)$ ]] || { echo "::error::Target must be main or feature/*."; exit 1; }
+          echo "target_branch=$TARGET_BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Clone private repo, apply Daybook B2 patch, test and push
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          TARGET_BRANCH: ${{ steps.ref.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-daybook-b2"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$TARGET_BRANCH" --single-branch --depth 1 https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+
+          python -m py_compile source-patches/daybook-b2/apply_daybook_b2.py
+          python source-patches/daybook-b2/apply_daybook_b2.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" status --short
+
+          if git -C "$SOURCE_DIR" diff --quiet; then
+            echo "Daybook B2 patch is already applied; nothing to commit."
+            exit 0
+          fi
+
+          (
+            cd "$SOURCE_DIR"
+            npm ci
+            npm test -- --reporter=dot
+            npm run build
+          )
+
+          git -C "$SOURCE_DIR" add \
+            src/components/DaybookHomeSnapshot.jsx \
+            src/pages/NewsOpen.jsx \
+            src/__tests__/daybookSyncFixes.test.js \
+            netlify.toml
+          git -C "$SOURCE_DIR" diff --cached --check
+          git -C "$SOURCE_DIR" commit -m "feat(daybook): fetch Daybook editions directly from Backblaze B2"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+          echo "Daybook B2 patch pushed to $TARGET_BRANCH." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove private checkout from public runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-daybook-b2"
