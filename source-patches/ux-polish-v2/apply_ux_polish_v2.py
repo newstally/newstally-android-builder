@@ -992,7 +992,8 @@ private fun GoogleResultCard(
                 }
                 if (!featured && !article.image.isNullOrBlank()) {
                     NewsTallyImage(
-                        article.image,
+                        model = article.image,
+                        contentDescription = article.title,
                         modifier = Modifier.size(80.dp).clip(RoundedCornerShape(12.dp)),
                     )
                 }
@@ -1000,7 +1001,8 @@ private fun GoogleResultCard(
             if (featured && !article.image.isNullOrBlank()) {
                 Spacer(Modifier.height(10.dp))
                 NewsTallyImage(
-                    article.image,
+                    model = article.image,
+                    contentDescription = article.title,
                     modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)),
                 )
             }
@@ -1885,7 +1887,8 @@ private fun LiveScreen(repository: NewsTallyRepository, scrollToTopTick: Int = 0
                         Column(Modifier.fillMaxWidth()) {
                             if (!lead.image.isNullOrBlank()) {
                                 NewsTallyImage(
-                                    lead.image,
+                                    model = lead.image,
+                                    contentDescription = lead.title,
                                     modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                                 )
                             }
@@ -2093,7 +2096,8 @@ private fun LiveScreen(repository: NewsTallyRepository, scrollToTopTick: Int = 0
                                     }
                                     if (!article.image.isNullOrBlank()) {
                                         NewsTallyImage(
-                                            article.image,
+                                            model = article.image,
+                                            contentDescription = article.title,
                                             modifier = Modifier.size(82.dp).clip(RoundedCornerShape(12.dp)),
                                         )
                                     }
