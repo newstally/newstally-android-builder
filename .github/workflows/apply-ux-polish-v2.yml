@@ -1,0 +1,75 @@
+name: Apply UX Polish v2 to Android review branch
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".apply-ux-polish-v2"
+      - "source-patches/ux-polish-v2/**"
+      - ".github/workflows/apply-ux-polish-v2.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private Android source branch to extend
+        required: true
+        default: feature/true-black-gtrans-android-20261228
+        type: string
+      target_branch:
+        description: New private review branch
+        required: true
+        default: feature/ux-polish-v2-android-20261228
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-apply-ux-polish-v2
+  cancel-in-progress: false
+
+jobs:
+  apply-ux-polish-v2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Clone private Android branch, apply UX Polish v2 patch, and push review branch
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ inputs.source_ref || 'feature/true-black-gtrans-android-20261228' }}
+          TARGET_BRANCH: ${{ inputs.target_branch || 'feature/ux-polish-v2-android-20261228' }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          [[ "$SOURCE_REF" =~ ^(main|feature/[A-Za-z0-9._/-]+)$ ]]
+          [[ "$TARGET_BRANCH" =~ ^feature/[A-Za-z0-9._/-]+$ ]]
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-ux-polish-v2"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$SOURCE_REF" --single-branch https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          if git -C "$SOURCE_DIR" ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null 2>&1; then
+            echo "Review branch $TARGET_BRANCH already exists; deleting to refresh cleanly."
+            git -C "$SOURCE_DIR" push origin --delete "$TARGET_BRANCH"
+          fi
+          git -C "$SOURCE_DIR" checkout -b "$TARGET_BRANCH"
+          python -m py_compile source-patches/ux-polish-v2/apply_ux_polish_v2.py
+          python source-patches/ux-polish-v2/apply_ux_polish_v2.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" add native-android/
+          git -C "$SOURCE_DIR" commit -m "feat(android): restore dark-mode brand blue, redesign Live & Search, contextual headers, swipe pager, avatar nav, 3-dots drawer"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+
+      - name: Remove private checkout from public runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-ux-polish-v2"
