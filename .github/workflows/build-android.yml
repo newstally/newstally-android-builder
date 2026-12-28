@@ -425,7 +425,11 @@ jobs:
                       }
                   }
                   if (buf.isNotEmpty()) chunks.add(buf.toString())
-                  return chunks.joinToString("\\n\\n") { googleTranslateChunk(it, targetLang) }
+                  val out = mutableListOf<String>()
+                  for (chunk in chunks) {
+                      out.add(googleTranslateChunk(chunk, targetLang))
+                  }
+                  return out.joinToString("\\n\\n")
               }
 
               suspend fun articleTranslation(id: String, language: String = "hin", sourceArticle: NewsArticle? = null): NewsArticleTranslation {
