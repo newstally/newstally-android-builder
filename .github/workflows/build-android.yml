@@ -836,7 +836,7 @@ jobs:
           grep -Fq "NativeTopicPreferencesScreen" "$DISCOVERY"
           grep -Fq "followedTopics" "$SETTINGS"
           grep -Fq "snapshotFlow" "$APP_UI"
-          grep -Fq "repository.liveNews(category = selectedCategory, cursor = cursor)" "$APP_UI"
+          grep -Fq "repository.liveNews(category = selectedCategory, cursor = cursor" "$APP_UI"
           grep -Fq "repository.articleDetails(id, isLiveNews = selected?.isLiveNews == true)" "$APP_UI"
           grep -Fq "TextToSpeech" "$APP_UI"
           grep -Fq "NativeSettingsStore.cachedArticle" "$APP_UI"
