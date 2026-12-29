@@ -1116,7 +1116,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import `in`.newstally.app.settings.NativeLocalState
+import `in`.newstally.app.data.NativeLocalState
 import `in`.newstally.app.settings.NativeSettingsStore
 import kotlinx.coroutines.launch
 
@@ -1297,11 +1297,17 @@ def main() -> int:
 
     # 5) NativeMoreFeatureScreens.kt — scrollable Alerts + Custom Keywords/Quiet Hours card
     more = java / "ui/NativeMoreFeatureScreens.kt"
-    if "import androidx.compose.foundation.rememberScrollState" not in more.read_text(encoding="utf-8"):
+    more_src = more.read_text(encoding="utf-8")
+    missing_imports = []
+    if "import androidx.compose.foundation.verticalScroll" not in more_src:
+        missing_imports.append("import androidx.compose.foundation.verticalScroll")
+    if "import `in`.newstally.app.notifications.NativeCustomAlertsCard" not in more_src:
+        missing_imports.append("import `in`.newstally.app.notifications.NativeCustomAlertsCard")
+    if missing_imports:
         replace_once(
             more,
             "import androidx.compose.foundation.background\n",
-            "import androidx.compose.foundation.background\nimport androidx.compose.foundation.rememberScrollState\nimport androidx.compose.foundation.verticalScroll\nimport `in`.newstally.app.notifications.NativeCustomAlertsCard\n",
+            "import androidx.compose.foundation.background\n" + "\n".join(missing_imports) + "\n",
             "AlertsScreen scroll & card imports",
         )
     replace_once(
