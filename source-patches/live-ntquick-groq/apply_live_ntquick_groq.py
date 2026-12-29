@@ -575,7 +575,6 @@ def patch_discovery_ntquick_and_collections(repo: Path) -> None:
         "import androidx.compose.foundation.lazy.items\n",
         """import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.LocationOn
