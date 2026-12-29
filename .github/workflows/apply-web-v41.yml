@@ -1,0 +1,65 @@
+name: Apply NewsTally Web v4.1 (speed, TTS, Quote Card, Focus & 22 languages)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "source-patches/web-v41-full/apply_web_v41.py"
+      - ".github/workflows/apply-web-v41.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-apply-web-v41
+  cancel-in-progress: false
+
+jobs:
+  apply-web-v41:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Clone private main, apply Web v4.1, run tests, and push
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-web-v41"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch main --single-branch https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          python -m py_compile source-patches/web-v41-full/apply_web_v41.py
+          python source-patches/web-v41-full/apply_web_v41.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          npm --prefix "$SOURCE_DIR" ci --no-audit --no-fund
+          npm --prefix "$SOURCE_DIR" test -- --reporter=dot
+          git -C "$SOURCE_DIR" add index.html src/main.jsx src/ntm-ui3-global.css src/lib/globalDomTranslator.js src/components/WebReaderSuite.jsx
+          if git -C "$SOURCE_DIR" diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git -C "$SOURCE_DIR" commit -m "feat(web): merge fonts for LCP, add 22-language global translator (logo excluded), Audio TTS, Quote Card PNG, Focus Mode & Streak"
+          git -C "$SOURCE_DIR" push origin main
+
+      - name: Remove private checkout
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-web-v41"
