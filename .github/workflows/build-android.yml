@@ -886,7 +886,8 @@ jobs:
           NTM_COMPONENTS="ntm-design/src/main/java/in/newstally/ntmdesign/NtmComponents.kt"
           grep -Fq 'implementation(project(":ntm-design"))' app/build.gradle.kts
           grep -Fq 'include(":app", ":ntm-design")' settings.gradle.kts
-          grep -Fq 'NtmDesignTheme(mode = themeMode, content = content)' "$THEME"
+          grep -Fq 'NtmDesignTheme(mode = effectiveMode)' "$THEME"
+          grep -Fq 'buildNtm3Typography(prefs.typographyId)' "$THEME"
           grep -Fq 'const val NtmDesignVersion = "2.0.0"' "$NTM_THEME"
           grep -Fq 'background = NtmColors.LightCanvas' "$NTM_THEME"
           grep -Fq 'background = NtmColors.DarkCanvas' "$NTM_THEME"

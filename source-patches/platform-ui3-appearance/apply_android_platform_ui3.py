@@ -726,6 +726,7 @@ private fun AppearanceToggleRow(
     # 4) NewsTallyTheme.kt — Apply OLED Black, Paper Light, active Typography (#5 Sharp Grotesk default) & live textScale!
     theme_kt = r"""package `in`.newstally.app.ui
 
+import `in`.newstally.ntmdesign.NtmDesignTheme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -777,8 +778,8 @@ private val Ntm3PaperColorScheme = lightColorScheme(
 )
 
 /**
- * NTM UI 3.1 Theme wrapper — applies OLED Black / Paper Light, Typography #5 (Sharp Grotesk)
- * as platform default, live user-selected typography pairing, icon style & text scale.
+ * NTM UI 3.1 Theme wrapper — layers OLED Black / Paper Light, Typography #5 (Sharp Grotesk)
+ * as platform default, live user-selected typography pairing, icon style & text scale over NtmDesignTheme.
  */
 @Composable
 fun NewsTallyTheme(themeMode: String = "system", content: @Composable () -> Unit) {
@@ -792,15 +793,17 @@ fun NewsTallyTheme(themeMode: String = "system", content: @Composable () -> Unit
     val density = LocalDensity.current
     val scaledDensity = Density(density.density, fontScale = density.fontScale * prefs.textScale)
 
-    CompositionLocalProvider(
-        LocalAppearancePreferences provides prefs,
-        LocalDensity provides scaledDensity,
-    ) {
-        MaterialTheme(
-            colorScheme = if (dark) Ntm3OledColorScheme else Ntm3PaperColorScheme,
-            typography = buildNtm3Typography(prefs.typographyId),
-            content = content,
-        )
+    NtmDesignTheme(mode = effectiveMode) {
+        CompositionLocalProvider(
+            LocalAppearancePreferences provides prefs,
+            LocalDensity provides scaledDensity,
+        ) {
+            MaterialTheme(
+                colorScheme = if (dark) Ntm3OledColorScheme else Ntm3PaperColorScheme,
+                typography = buildNtm3Typography(prefs.typographyId),
+                content = content,
+            )
+        }
     }
 }
 """
