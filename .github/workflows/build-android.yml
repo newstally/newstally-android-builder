@@ -1077,7 +1077,7 @@ jobs:
           grep -Fq 'NativeAboutScreen(activity.applicationContext)' "$APP_UI"
           grep -Fq 'NativeBugReportScreen(activity.applicationContext)' "$APP_UI"
           grep -Fq 'NativeWebsitePageScreen(activity.applicationContext, selectedWebPage)' "$APP_UI"
-          grep -Fq 'newstally-bug-reports.newstallyofficial.workers.dev/api/reports' "$SUPPORT_UI"
+          grep -Fq 'bugs-api.newstally.in/api/reports' "$SUPPORT_UI"
           grep -Fq 'https://newstally.in/privacy' "$SUPPORT_UI" || grep -Fq '"/privacy"' "$SUPPORT_UI"
           grep -Fq 'NativeCategoryTabs(' "$APP_UI"
           grep -Fq 'items = listOf("System", "Light", "Dark")' "$APP_UI"
