@@ -110,7 +110,7 @@ object NativeGlobalTranslator {
     }
 
     private fun restoreBrandTokens(output: String, hadBrand: Boolean): String =
-        if (hadBrand) output.replace(Regex("\\[\\[\\s*NTBRAND\\s*\\]\\]", RegexOption.IGNORE_CASE), "NewsTally") else output
+        if (hadBrand) output.replace(Regex("\\\\[\\\\[\\\\s*NTBRAND\\\\s*\\\\]\\\\]", RegexOption.IGNORE_CASE), "NewsTally") else output
 
     private fun langMap(context: Context?, tl: String): ConcurrentHashMap<String, String> {
         val map = memoryCache.getOrPut(tl) { ConcurrentHashMap() }
