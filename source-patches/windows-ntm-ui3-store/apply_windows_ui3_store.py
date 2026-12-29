@@ -1204,7 +1204,7 @@ def main() -> int:
         var safeName = string.Concat(article.Id.Where(ch => char.IsLetterOrDigit(ch) || ch == '-'));
         if (string.IsNullOrEmpty(safeName)) safeName = "article";
         var path = Path.Combine(dir, $"NewsTally-{safeName}.txt");
-        var text = $"{article.Title}\r\n{article.Category} · NewsTally Desk · {PrettyDate(article.PublishedAt)}\r\n{ResolveShareUrl(article)}\r\n\r\n{article.Summary}\r\n\r\n{article.Body}";
+        var text = $"{article.Title}\\r\\n{article.Category} · NewsTally Desk · {PrettyDate(article.PublishedAt)}\\r\\n{ResolveShareUrl(article)}\\r\\n\\r\\n{article.Summary}\\r\\n\\r\\n{article.Body}";
         await File.WriteAllTextAsync(path, text, Encoding.UTF8);
         StatusText.Text = $"Saved to {path}";
     }
