@@ -1102,7 +1102,7 @@ jobs:
           set -euo pipefail
           node --input-type=module <<'NODE'
           const base = "https://api.newstally.in";
-          const headers = { "Origin": "https://newstally.in", "Accept": "application/json" };
+          const headers = { "Origin": "https://newstally.in", "Accept": "application/json", "User-Agent": "NewsTally-Android-Release-Smoke/1.0" };
           const response = await fetch(`${base}/search?q=India&limit=3&offset=0`, { headers });
           if (!response.ok) throw new Error(`Search API returned ${response.status}`);
           const page = await response.json();
