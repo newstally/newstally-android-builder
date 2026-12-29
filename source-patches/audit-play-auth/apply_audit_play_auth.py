@@ -1196,11 +1196,11 @@ import `in`.newstally.app.NewsTallyApplication
         "BuildConfig import",
     )
 
-    # 2. Add AUTH tab to AppTab enum
+    # 2. Add AUTH tab to AppTab enum (keep PROFILE, AUTHENT, DAYBOOK intact for build-android.yml strip step)
     replace_exact(
         app,
         "PROFILE, AUTHENT, DAYBOOK, ARTICLE }",
-        "PROFILE, AUTH, AUTHENT, DAYBOOK, ARTICLE }",
+        "PROFILE, AUTHENT, DAYBOOK, ARTICLE, AUTH }",
         "add AppTab.AUTH",
     )
 
