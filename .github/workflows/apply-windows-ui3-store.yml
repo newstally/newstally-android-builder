@@ -1,0 +1,73 @@
+name: Apply NewsTally Windows 2.0.0.0 (NTM UI 3.1 + Store ready)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "source-patches/windows-ntm-ui3-store/apply_windows_ui3_store.py"
+      - ".github/workflows/apply-windows-ui3-store.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private Windows source branch to extend (leaves PR #108 untouched)
+        required: true
+        default: feature/native-windows-app-20261228
+        type: string
+      target_branch:
+        description: New private review branch
+        required: true
+        default: feature/windows-ntm-ui3-store-20261229
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-apply-windows-ui3-store
+  cancel-in-progress: false
+
+jobs:
+  apply-windows-ui3-store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Branch off Windows source, apply NTM UI 3.1 v2.0.0.0, push review branch
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ inputs.source_ref || 'feature/native-windows-app-20261228' }}
+          TARGET_BRANCH: ${{ inputs.target_branch || 'feature/windows-ntm-ui3-store-20261229' }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          [[ "$SOURCE_REF" =~ ^(main|feature/[A-Za-z0-9._/-]+)$ ]]
+          [[ "$TARGET_BRANCH" =~ ^feature/[A-Za-z0-9._/-]+$ ]]
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-windows-ui3"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$SOURCE_REF" --single-branch https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          if git -C "$SOURCE_DIR" ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null 2>&1; then
+            git -C "$SOURCE_DIR" push origin --delete "$TARGET_BRANCH"
+          fi
+          git -C "$SOURCE_DIR" checkout -b "$TARGET_BRANCH"
+          python -m py_compile source-patches/windows-ntm-ui3-store/apply_windows_ui3_store.py
+          python source-patches/windows-ntm-ui3-store/apply_windows_ui3_store.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" add native-windows/
+          git -C "$SOURCE_DIR" commit -m "feat(windows): upgrade to NTM UI 3.1 v2.0.0.0 with Android feature parity, 22 languages, TTS briefing, folders, highlights & custom domains"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+
+      - name: Remove private checkout
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-windows-ui3"

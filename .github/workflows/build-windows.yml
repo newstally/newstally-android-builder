@@ -19,6 +19,21 @@ on:
         required: false
         default: true
         type: boolean
+      store_package_name:
+        description: Optional Microsoft Store reserved Identity Name (leave blank for preview build)
+        required: false
+        default: ""
+        type: string
+      store_publisher:
+        description: Optional Microsoft Store reserved Publisher CN=... (leave blank for preview build)
+        required: false
+        default: ""
+        type: string
+      store_publisher_display_name:
+        description: Optional Microsoft Store PublisherDisplayName (leave blank for preview build)
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -50,6 +65,9 @@ jobs:
         env:
           SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
           SOURCE_REF_INPUT: ${{ inputs.source_ref }}
+          STORE_PACKAGE_NAME: ${{ inputs.store_package_name }}
+          STORE_PUBLISHER: ${{ inputs.store_publisher }}
+          STORE_PUBLISHER_DISPLAY_NAME: ${{ inputs.store_publisher_display_name }}
         run: |
           $ErrorActionPreference = "Stop"
           $sourceRef = $env:SOURCE_REF_INPUT
@@ -73,6 +91,15 @@ jobs:
             throw "Selected source ref does not contain the native WinUI 3 project files."
           }
           [xml]$manifest = Get-Content -Path $manifestPath -Raw
+          if (-not [string]::IsNullOrWhiteSpace($env:STORE_PACKAGE_NAME) -and -not [string]::IsNullOrWhiteSpace($env:STORE_PUBLISHER)) {
+            $manifest.Package.Identity.Name = $env:STORE_PACKAGE_NAME.Trim()
+            $manifest.Package.Identity.Publisher = $env:STORE_PUBLISHER.Trim()
+            if (-not [string]::IsNullOrWhiteSpace($env:STORE_PUBLISHER_DISPLAY_NAME)) {
+              $manifest.Package.Properties.PublisherDisplayName = $env:STORE_PUBLISHER_DISPLAY_NAME.Trim()
+            }
+            $manifest.Save($manifestPath)
+            Write-Host "Applied Microsoft Store reserved identity: $($manifest.Package.Identity.Name)"
+          }
           $appVersion = $manifest.Package.Identity.Version
           $appPackageName = $manifest.Package.Identity.Name
           if ([string]::IsNullOrWhiteSpace($appVersion)) { throw "Could not read Identity Version from Package.appxmanifest." }
