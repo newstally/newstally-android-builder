@@ -1,0 +1,21 @@
+name: NewsTally instant SEO indexing ping (Google WebSub + IndexNow)
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping-search-engines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping NewsTally Edge SEO endpoint (WebSub + IndexNow)
+        run: |
+          set -euo pipefail
+          curl -sfS -m 20 "https://newstally.in/seo/ping" | tee /tmp/seo-ping.json
+          echo ""
+          curl -sfS -m 10 "https://newstally.in/seo/status"
