@@ -13,9 +13,51 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Ping NewsTally Edge SEO endpoint (WebSub + IndexNow)
+      - name: Notify Google WebSub & IndexNow from public news feeds
         run: |
           set -euo pipefail
-          curl -sfS -m 20 "https://newstally.in/seo/ping" | tee /tmp/seo-ping.json
-          echo ""
-          curl -sfS -m 10 "https://newstally.in/seo/status"
+          # 1) Google WebSub (PubSubHubbub) instant feed notification
+          RSS_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST "https://pubsubhubbub.appspot.com/" \
+            -H "Content-Type: application/x-www-form-urlencoded" \
+            --data-urlencode "hub.mode=publish" \
+            --data-urlencode "hub.url=https://newstally.in/rss.xml")"
+          ATOM_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST "https://pubsubhubbub.appspot.com/" \
+            -H "Content-Type: application/x-www-form-urlencoded" \
+            --data-urlencode "hub.mode=publish" \
+            --data-urlencode "hub.url=https://newstally.in/atom.xml")"
+          echo "Google WebSub RSS=$RSS_CODE ATOM=$ATOM_CODE"
+
+          # 2) IndexNow (Bing, Yandex, DuckDuckGo, Naver, Seznam, Yep) using public sitemap-news.xml
+          python3 - <<'PY'
+          import json, re, urllib.request
+          req = urllib.request.Request(
+              "https://newstally.in/sitemap-news.xml",
+              headers={"User-Agent": "Mozilla/5.0 (compatible; NewsTallyIndexer/1.0; +https://newstally.in)"},
+          )
+          try:
+              xml = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "ignore")
+              urls = re.findall(r"<loc>(https://newstally\.in/[^<]+)</loc>", xml)[:30]
+          except Exception as e:
+              print("Sitemap fetch skipped:", e)
+              urls = []
+          if urls:
+              payload = json.dumps({
+                  "host": "newstally.in",
+                  "key": "1dd909704d284f8d87d8b11e0f1331ca",
+                  "keyLocation": "https://newstally.in/1dd909704d284f8d87d8b11e0f1331ca.txt",
+                  "urlList": urls,
+              }).encode("utf-8")
+              ireq = urllib.request.Request(
+                  "https://api.indexnow.org/indexnow",
+                  data=payload,
+                  method="POST",
+                  headers={"Content-Type": "application/json; charset=utf-8"},
+              )
+              try:
+                  with urllib.request.urlopen(ireq, timeout=15) as resp:
+                      print(f"IndexNow submitted {len(urls)} URLs -> HTTP {resp.status}")
+              except Exception as e:
+                  print("IndexNow note:", e)
+          else:
+              print("No fresh URLs extracted.")
+          PY
