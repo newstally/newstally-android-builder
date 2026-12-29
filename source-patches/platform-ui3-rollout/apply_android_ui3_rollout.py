@@ -44,9 +44,8 @@ fun NewsTallyWordmark(
     modifier: Modifier = Modifier,
     fontSize: TextUnit = 28.sp,
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f || (MaterialTheme.colorScheme.background == Color.Unspecified && isSystemInDarkTheme())
-    val ink = if (isDark) Color(0xFFF7F8FA) else Color(0xFF102035)
-    val brandBlue = if (isDark) Color(0xFF84B8FF) else Color(0xFF1769E0)
+    val ink = MaterialTheme.colorScheme.onSurface
+    val brandBlue = MaterialTheme.colorScheme.secondary
     val wordmark = buildAnnotatedString {
         withStyle(SpanStyle(color = ink, fontWeight = FontWeight.ExtraBold)) {
             append("News")
