@@ -86,12 +86,6 @@ export default function IntelligenceHub() {
     <section style={{ maxWidth: '1040px', margin: '0 auto', padding: '20px 16px 64px' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
         <h1 style={{ fontSize: 'clamp(1.6rem, 3vw, 2.1rem)', fontWeight: 800, margin: 0 }}>{activeTab.label}</h1>
-        <span style={{
-          fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.04em', padding: '4px 10px', borderRadius: '999px',
-          background: 'rgba(125,180,255,0.16)', color: 'var(--m3-primary, #7DB4FF)',
-        }}>
-          {meta.engine === 'groq' ? 'GROQ AI' : 'SMART DESK'}
-        </span>
       </div>
       <p style={{ margin: '0 0 16px', opacity: 0.78, fontSize: '0.95rem' }}>{activeTab.subtitle}</p>
 
