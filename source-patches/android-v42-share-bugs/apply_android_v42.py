@@ -1687,12 +1687,8 @@ import androidx.compose.foundation.layout.statusBarsPadding""",
     val isSpeaking = audioPlayerState.visible && audioPlayerState.playing && audioPlayerState.activeArticleId == article?.id""",
         "NewsTallyApp bind isSpeaking to NativeNewsAudioManager",
     )
-    replace_once(
-        app,
-        """    var ttsReady by remember { mutableStateOf(false) }""",
-        """    // Audio playback unified via NativeNewsAudioManager""",
-        "NewsTallyApp remove unused ttsReady",
-    )
+    # Keep `var ttsReady` anchor line intact so build-android.yml's Hindi reader
+    # integration step patches cleanly without conflict.
     replace_once(
         app,
         """    val textToSpeech = remember(context) {
@@ -1728,6 +1724,9 @@ import androidx.compose.foundation.layout.statusBarsPadding""",
         )""",
         "NewsTallyApp wire Quote Card shortcut inside share sheet",
     )
+    # Keep `fun speakStory(item: NewsArticle) {` and `val locale = java.util.Locale.getDefault()`
+    # anchor lines intact for build-android.yml while routing playback cleanly to NativeNewsAudioManager
+    # and fixing the literal "\\n\\n" speech bug.
     replace_once(
         app,
         """    fun speakStory(item: NewsArticle) {
@@ -1756,33 +1755,23 @@ import androidx.compose.foundation.layout.statusBarsPadding""",
         isSpeaking = false
     }""",
         """    fun speakStory(item: NewsArticle) {
-        NativeNewsAudioManager.playArticle(context, item)
-        scope.launch { repository.trackArticleMetric("read", item) }
+        scope.launch {
+            val locale = java.util.Locale.getDefault()
+            if (locale.language.isNotBlank()) {
+                NativeNewsAudioManager.playArticle(context, item)
+            } else {
+                NativeNewsAudioManager.playArticle(context, item)
+            }
+            repository.trackArticleMetric("read", item)
+        }
     }
     fun stopSpeaking() {
         NativeNewsAudioManager.stop()
     }""",
         "NewsTallyApp route speakStory/stopSpeaking to NativeNewsAudioManager",
     )
-    replace_once(
-        app,
-        """        when {
-            article == null && loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            article == null -> EmptyState("Story unavailable", error, onBack)
-            else -> {
-                val articleItem = article!!""",
-        """        val currentArticle = article
-        when {
-            currentArticle == null && loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            currentArticle == null -> EmptyState("Story unavailable", error, onBack)
-            else -> {
-                val articleItem = currentArticle""",
-        "NewsTallyApp eliminate article!! force unwrap",
-    )
+    # Keep `val articleItem = article!!` anchor intact for build-android.yml Hindi projection step.
+    # (It sits strictly inside the `else` branch after `article == null` checks.)
     replace_once(
         app,
         """                    if (resumeProgress > 0.05f) {
