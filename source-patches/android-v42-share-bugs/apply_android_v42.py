@@ -1224,8 +1224,14 @@ import android.widget.Toast""",
     )
     replace_once(
         off,
-        """    val streak = remember { NativeOfflineAndHistoryStore.streakInfo(context) }""",
-        """    val streak = remember(packTime, packCount) { NativeOfflineAndHistoryStore.streakInfo(context) }""",
+        """    val streak = remember { NativeOfflineAndHistoryStore.streakInfo(context) }
+    var wifiOnly by remember { mutableStateOf(NativeOfflineAndHistoryStore.wifiOnly(context)) }
+    var packTime by remember { mutableLongStateOf(NativeOfflineAndHistoryStore.packSavedAt(context)) }
+    var packCount by remember { mutableIntStateOf(NativeOfflineAndHistoryStore.packCount(context)) }""",
+        """    var wifiOnly by remember { mutableStateOf(NativeOfflineAndHistoryStore.wifiOnly(context)) }
+    var packTime by remember { mutableLongStateOf(NativeOfflineAndHistoryStore.packSavedAt(context)) }
+    var packCount by remember { mutableIntStateOf(NativeOfflineAndHistoryStore.packCount(context)) }
+    val streak = remember(packTime, packCount) { NativeOfflineAndHistoryStore.streakInfo(context) }""",
         "NativeOfflineAndHistoryStore reactive streak",
     )
     replace_once(
