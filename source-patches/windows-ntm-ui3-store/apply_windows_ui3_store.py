@@ -1535,7 +1535,7 @@ def main() -> int:
     replace_once(
         manifest,
         'Description="Your news. Your choice."',
-        'Description="NewsTally — Fast, AI-assisted Indian & world news in 22 languages with audio briefings, offline packs, bookmark folders, and OLED True Black mode."',
+        'Description="NewsTally — Fast, AI-assisted Indian &amp; world news in 22 languages with audio briefings, offline packs, bookmark folders, and OLED True Black mode."',
         "Package.appxmanifest Store description",
     )
     replace_once(
