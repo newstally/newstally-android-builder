@@ -180,24 +180,31 @@ export default function IntelligenceHub() {
 """
     (pages_dir / "IntelligenceHub.jsx").write_text(page_code, encoding="utf-8")
 
-    replace_exact(
-        app_jsx,
-        "const NewsCollections       = lazy(() => import('./pages/NewsCollections'))",
-        """const NewsCollections       = lazy(() => import('./pages/NewsCollections'))
-const IntelligenceHub       = lazy(() => import('./pages/IntelligenceHub'))""",
-        "App.jsx IntelligenceHub lazy import",
-    )
-    replace_exact(
-        app_jsx,
-        """          <Route path="/trending"                element={<NewsCollections />} />""",
-        """          <Route path="/developing"              element={<IntelligenceHub />} />
+    # Deduplicate / idempotently ensure single IntelligenceHub import
+    app_text = app_jsx.read_text(encoding="utf-8")
+    imp_line = "const IntelligenceHub       = lazy(() => import('./pages/IntelligenceHub'))"
+    while f"{imp_line}\n{imp_line}" in app_text:
+        app_text = app_text.replace(f"{imp_line}\n{imp_line}", imp_line)
+    if imp_line not in app_text:
+        anchor = "const NewsCollections       = lazy(() => import('./pages/NewsCollections'))"
+        if anchor not in app_text:
+            raise SystemExit("Anchor missing for App.jsx IntelligenceHub lazy import")
+        app_text = app_text.replace(anchor, f"{anchor}\n{imp_line}", 1)
+
+    route_block = """          <Route path="/developing"              element={<IntelligenceHub />} />
           <Route path="/developing-stories"      element={<Navigate to="/developing" replace />} />
           <Route path="/editors-choice"          element={<IntelligenceHub />} />
-          <Route path="/trending-topics"         element={<IntelligenceHub />} />
-          <Route path="/trending"                element={<NewsCollections />} />""",
-        "App.jsx IntelligenceHub routes",
-    )
-    print("Patched website with /developing, /editors-choice, and /trending-topics!")
+          <Route path="/trending-topics"         element={<IntelligenceHub />} />"""
+    while f"{route_block}\n{route_block}" in app_text:
+        app_text = app_text.replace(f"{route_block}\n{route_block}", route_block)
+    if 'path="/developing"' not in app_text:
+        route_anchor = """          <Route path="/trending"                element={<NewsCollections />} />"""
+        if route_anchor not in app_text:
+            raise SystemExit("Anchor missing for App.jsx IntelligenceHub routes")
+        app_text = app_text.replace(route_anchor, f"{route_block}\n{route_anchor}", 1)
+
+    app_jsx.write_text(app_text, encoding="utf-8")
+    print("Patched website with /developing, /editors-choice, and /trending-topics (idempotent)!")
 
 
 if __name__ == "__main__":
