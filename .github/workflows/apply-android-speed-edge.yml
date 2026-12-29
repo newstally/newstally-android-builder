@@ -1,0 +1,73 @@
+name: Speed-optimize NewsTally Android onto Cloudflare CDN custom domains
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "source-patches/speed-edge-cache/apply_android_speed_edge.py"
+      - ".github/workflows/apply-android-speed-edge.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private Android source branch to extend
+        required: true
+        default: feature/ntm-ui3-full-android-20261229
+        type: string
+      target_branch:
+        description: New private review branch
+        required: true
+        default: feature/ntm-ui3-speed-android-20261229
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-apply-android-speed-edge
+  cancel-in-progress: false
+
+jobs:
+  apply-android-speed-edge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Clone private Android branch, apply speed patch, and push review branch
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ inputs.source_ref || 'feature/ntm-ui3-full-android-20261229' }}
+          TARGET_BRANCH: ${{ inputs.target_branch || 'feature/ntm-ui3-speed-android-20261229' }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          [[ "$SOURCE_REF" =~ ^(main|feature/[A-Za-z0-9._/-]+)$ ]]
+          [[ "$TARGET_BRANCH" =~ ^feature/[A-Za-z0-9._/-]+$ ]]
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-android-speed"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$SOURCE_REF" --single-branch https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          if git -C "$SOURCE_DIR" ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null 2>&1; then
+            git -C "$SOURCE_DIR" push origin --delete "$TARGET_BRANCH"
+          fi
+          git -C "$SOURCE_DIR" checkout -b "$TARGET_BRANCH"
+          python -m py_compile source-patches/speed-edge-cache/apply_android_speed_edge.py
+          python source-patches/speed-edge-cache/apply_android_speed_edge.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" add native-android/
+          git -C "$SOURCE_DIR" commit -m "perf(android): route APIs via CDN-cached *.newstally.in domains & tune OkHttp pool/cache"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+
+      - name: Remove private checkout
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-android-speed"
