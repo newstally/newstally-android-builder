@@ -1081,7 +1081,7 @@ jobs:
           grep -Fq 'bugs-api.newstally.in/api/reports' "$SUPPORT_UI"
           grep -Fq 'https://newstally.in/privacy' "$SUPPORT_UI" || grep -Fq '"/privacy"' "$SUPPORT_UI"
           grep -Fq 'NativeCategoryTabs(' "$APP_UI"
-          grep -Fq 'items = listOf("System", "Light", "Dark")' "$APP_UI"
+          grep -Fq 'items = listOf("System", "Light", "Dark")' "$APP_UI" || grep -Fq 'listOf("system" to "System", "dark" to "OLED Black", "light" to "Paper Light")' "app/src/main/java/in/newstally/app/ui/NativeAppearanceScreen.kt"
           grep -Fq 'NativeWidgetRefreshWorker.enqueueNow(context)' "$WIDGETS"
           grep -Fq 'cachedHomeFeed("All")' "$WIDGETS"
           grep -Fq 'NativeWidgetRefreshWorker.schedule(applicationContext)' "app/src/main/java/in/newstally/app/MainActivity.kt"
