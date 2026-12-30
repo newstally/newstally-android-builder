@@ -1093,7 +1093,7 @@ jobs:
           grep -Fq 'override fun onDisabled(context: Context)' "$WIDGETS"
           grep -Fq 'NativeWidgetRefreshWorker.cancel(context)' "$WIDGETS"
           grep -Fq 'getNotificationChannel(NewsTallyMessagingService.CHANNEL_ID)' "app/src/main/java/in/newstally/app/notifications/NativePushManager.kt"
-          grep -Fq 'NativePushManager.registerCurrentUser(context) { success, message ->' "$APP_UI"
+          grep -Fq 'NativePushManager.registerCurrentUser(context) { success, message ->' "$APP_UI" || grep -Fq 'NativePushManager.registerCurrentUser(context) { success, message ->' "app/src/main/java/in/newstally/app/ui/NativeNotificationsScreen.kt"
           grep -Fq 'FOREGROUND_SERVICE_DATA_SYNC' "$MANIFEST"
           test ! -e "$LANGUAGE_WORKER"
           echo "Verified the editorial home rails, location-aware forecast, permission-backed FCM alerts, in-app policies and bug reports, background widgets, and no language-pack worker."
