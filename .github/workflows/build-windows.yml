@@ -34,6 +34,11 @@ on:
         required: false
         default: ""
         type: string
+      store_display_name:
+        description: Optional Microsoft Store DisplayName (leave blank to keep manifest DisplayName)
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -68,6 +73,7 @@ jobs:
           STORE_PACKAGE_NAME: ${{ inputs.store_package_name }}
           STORE_PUBLISHER: ${{ inputs.store_publisher }}
           STORE_PUBLISHER_DISPLAY_NAME: ${{ inputs.store_publisher_display_name }}
+          STORE_DISPLAY_NAME: ${{ inputs.store_display_name }}
         run: |
           $ErrorActionPreference = "Stop"
           $sourceRef = $env:SOURCE_REF_INPUT
@@ -97,8 +103,12 @@ jobs:
             if (-not [string]::IsNullOrWhiteSpace($env:STORE_PUBLISHER_DISPLAY_NAME)) {
               $manifest.Package.Properties.PublisherDisplayName = $env:STORE_PUBLISHER_DISPLAY_NAME.Trim()
             }
+            if (-not [string]::IsNullOrWhiteSpace($env:STORE_DISPLAY_NAME)) {
+              $manifest.Package.Properties.DisplayName = $env:STORE_DISPLAY_NAME.Trim()
+              $manifest.Package.Applications.Application.VisualElements.DisplayName = $env:STORE_DISPLAY_NAME.Trim()
+            }
             $manifest.Save($manifestPath)
-            Write-Host "Applied Microsoft Store reserved identity: $($manifest.Package.Identity.Name)"
+            Write-Host "Applied Microsoft Store reserved identity: $($manifest.Package.Identity.Name) / $($manifest.Package.Identity.Publisher) / $($manifest.Package.Properties.PublisherDisplayName) / $($manifest.Package.Properties.DisplayName)"
           }
           $appVersion = $manifest.Package.Identity.Version
           $appPackageName = $manifest.Package.Identity.Name
