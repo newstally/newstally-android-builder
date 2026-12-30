@@ -2018,18 +2018,24 @@ HSPLin/newstally/app/MainActivity;->onCreate(Landroid/os/Bundle;)V
 HSPLin/newstally/app/MainActivity;->onNewIntent(Landroid/content/Intent;)V
 HSPLin/newstally/app/MainActivity;->publishDestinationRequest(Landroid/content/Intent;)V
 HSPLin/newstally/app/MainActivity;->publishShareRequest(Landroid/content/Intent;)V
-HSPLin/newstally/app/ui/NewsTallyAppKt;->*(..)*
-HSPLin/newstally/app/ui/NewsTallyThemeKt;->*(..)*
-HSPLin/newstally/app/ui/NewsTallyTextKt;->*(..)*
-HSPLin/newstally/app/ui/NewsTallyWordmarkKt;->*(..)*
-HSPLin/newstally/app/ui/NewsTallyBrowserController;->*(..)*
-HSPLin/newstally/app/ui/NewsTallyBrowserStore;->*(..)*
-HSPLin/newstally/app/ui/NewsTallyBrowserScreenKt;->*(..)*
-HSPLin/newstally/app/ui/NativeForYouScreenKt;->*(..)*
-HSPLin/newstally/app/data/NewsTallyRepository;->*(..)*
-HSPLin/newstally/app/settings/NativeSettingsStore;->*(..)*
-HSPLin/newstally/app/widgets/NewsTallySearchWidget;->*(..)*
-HSPLin/newstally/app/widgets/NewsTallyLatestWidget;->*(..)*
+Lin/newstally/app/CrashApp;
+Lin/newstally/app/MainActivity;
+Lin/newstally/app/ui/NewsTallyAppKt;
+Lin/newstally/app/ui/NewsTallyThemeKt;
+Lin/newstally/app/ui/NewsTallyTextKt;
+Lin/newstally/app/ui/NewsTallyWordmarkKt;
+Lin/newstally/app/ui/NewsTallyBrowserController;
+Lin/newstally/app/ui/NewsTallyBrowserStore;
+Lin/newstally/app/ui/NewsTallyBrowserScreenKt;
+Lin/newstally/app/ui/NewsTallyShareTarget;
+Lin/newstally/app/ui/NativeForYouScreenKt;
+Lin/newstally/app/ui/NativeEditorialComponentsKt;
+Lin/newstally/app/ui/NativeCategoryIconsKt;
+Lin/newstally/app/data/NewsTallyRepository;
+Lin/newstally/app/settings/NativeSettingsStore;
+Lin/newstally/app/widgets/NewsTallySearchWidget;
+Lin/newstally/app/widgets/NewsTallyLatestWidget;
+Lin/newstally/app/widgets/NewsTallyWidgetPrefsStore;
 """
 
 
