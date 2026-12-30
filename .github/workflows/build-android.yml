@@ -476,11 +476,11 @@ jobs:
                   return result
               }
 
-              suspend fun search(query: String, offset: Int = 0, limit: Int = 50): SearchResultsPage {
+              suspend fun search(query: String, offset: Int = 0, limit: Int = 50, sort: String = "relevance"): SearchResultsPage {
           """
           replace_once(
               repo,
-              "    suspend fun article(id: String): NewsArticle = articleDetails(id).article\n\n    suspend fun search(query: String, offset: Int = 0, limit: Int = 50): SearchResultsPage {\n",
+              "    suspend fun article(id: String): NewsArticle = articleDetails(id).article\n\n    suspend fun search(query: String, offset: Int = 0, limit: Int = 50, sort: String = \"relevance\"): SearchResultsPage {\n",
               repo_method,
               "Hindi article read method",
           )
@@ -911,7 +911,7 @@ jobs:
           grep -Fq 'fun NtmDivider(' "$NTM_COMPONENTS"
           grep -Fq '"version": "2.0.0"' ../ntm-design/tokens/ntm.tokens.json
           grep -Fq 'repository.trendingSearches' "$APP_UI"
-          grep -Fq "repository.search(clean, offset = 0, limit = 50)" "$APP_UI"
+          grep -Fq "repository.search(clean, offset = 0, limit = 50, sort = apiSort)" "$APP_UI"
           grep -Fq "nextOffset" "$APP_UI"
           grep -Fq "SearchResultsPage" "$MODELS"
           grep -Fq "fun search(query: String, offset: Int = 0" "$REPOSITORY"
