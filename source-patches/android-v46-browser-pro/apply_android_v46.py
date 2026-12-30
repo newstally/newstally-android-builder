@@ -1320,7 +1320,7 @@ private fun NewsTallyBrowserScreen(
 
                 // Clutter-Free Native Reader Mode Overlay
                 val reader = readerData
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = reader != null,
                     enter = fadeIn(),
                     exit = fadeOut(),
@@ -1858,7 +1858,7 @@ private fun BrowserHomeDashboard(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            NewsTallyWordmark(height = 24.dp)
+            NewsTallyWordmark(fontSize = 24.sp)
             Text(
                 "NewsTally Browser · Fast, Private Website Reader",
                 fontSize = 12.sp,
