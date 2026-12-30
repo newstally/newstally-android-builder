@@ -235,7 +235,8 @@ jobs:
               (" || tab == AppTab.AUTHENT", "", "retired tab selection"),
               # Remove the complete old API-35 drawer block using its structure, not formatting.\n
               ("                        AppTab.AUTHENT -> NativeAutheNTVaultScreen(activity) { tab = AppTab.PROFILE }\n", "", "retired screen route"),
-              ("                                    \"authent\" -> if (Build.VERSION.SDK_INT >= 35) tab = AppTab.AUTHENT else tab = AppTab.PROFILE\n", "", "retired deep link"),
+              ("                                            \"authent\" -> if (Build.VERSION.SDK_INT >= 35) pushTab(AppTab.AUTHENT)\n", "", "retired deep link"),
+              ("                                        \"authent\" -> if (Build.VERSION.SDK_INT >= 35) pushTab(AppTab.AUTHENT)\n", "", "retired settings deep link"),
           ]
           for old, new, label in changes:
               count = source.count(old)
