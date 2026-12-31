@@ -126,13 +126,13 @@ replace_once(ui,
                                     onArticle = { item -> selectedArticle = item },''',
 "expanded home callback")
 replace_once(ui,
-'''                                     onOpenCollection = { mode -> collectionMode = mode; tab = AppTab.COLLECTIONS },
-                                     onArticle = { item ->
-                                         selectedArticle = item''',
-'''                                     onOpenCollection = { mode -> collectionMode = mode; tab = AppTab.COLLECTIONS },
-                                     onOpenYearEnd = { pushTab(AppTab.YEAR_END) },
-                                     onArticle = { item ->
-                                         selectedArticle = item''',
+'''                                    onOpenCollection = { mode -> collectionMode = mode; tab = AppTab.COLLECTIONS },
+                                    onArticle = { item ->
+                                        selectedArticle = item''',
+'''                                    onOpenCollection = { mode -> collectionMode = mode; tab = AppTab.COLLECTIONS },
+                                    onOpenYearEnd = { pushTab(AppTab.YEAR_END) },
+                                    onArticle = { item ->
+                                        selectedArticle = item''',
 "home callback")
 replace_once(ui,
 '''                            AppTab.ASK -> AskNewsTallyScreen(repository)
