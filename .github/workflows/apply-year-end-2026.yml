@@ -1,0 +1,95 @@
+name: Apply NewsTally 2026 Year-End Edition (review branch only)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".apply-year-end-2026"
+      - "source-patches/year-end-2026/**"
+      - ".github/workflows/apply-year-end-2026.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private native Android source branch to extend
+        required: true
+        default: feature/ntm-ui3-v51-android-20261230
+        type: string
+      target_branch:
+        description: New private review branch
+        required: true
+        default: feature/year-end-2026-edition-android-20261231
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-year-end-2026-native-stage
+  cancel-in-progress: false
+
+jobs:
+  stage-year-end:
+    if: "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'stage(android):') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve private source and review branch
+        id: refs
+        env:
+          INPUT_SOURCE_REF: ${{ inputs.source_ref }}
+          INPUT_TARGET_BRANCH: ${{ inputs.target_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            SOURCE_REF="$INPUT_SOURCE_REF"
+            TARGET_BRANCH="$INPUT_TARGET_BRANCH"
+          else
+            SOURCE_REF="$(sed -n 's/^source_ref=//p' .apply-year-end-2026 | head -n1)"
+            TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .apply-year-end-2026 | head -n1)"
+          fi
+          [[ "$SOURCE_REF" =~ ^(main|feature/[A-Za-z0-9._/-]+)$ ]] || { echo "::error::Invalid source ref."; exit 1; }
+          [[ "$TARGET_BRANCH" =~ ^feature/[A-Za-z0-9._/-]+$ ]] || { echo "::error::Target must be a feature/* review branch."; exit 1; }
+          echo "source_ref=$SOURCE_REF" >> "$GITHUB_OUTPUT"
+          echo "target_branch=$TARGET_BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch private Android source through the public builder
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ steps.refs.outputs.source_ref }}
+          TARGET_BRANCH: ${{ steps.refs.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-year-end-2026"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$SOURCE_REF" --single-branch https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          if git -C "$SOURCE_DIR" ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null 2>&1; then
+            echo "::error::Review branch already exists; refusing to overwrite it."
+            exit 1
+          fi
+          git -C "$SOURCE_DIR" checkout -b "$TARGET_BRANCH"
+          python -m py_compile source-patches/year-end-2026/apply_year_end_2026.py
+          python source-patches/year-end-2026/apply_year_end_2026.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" add \
+            native-android/app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt \
+            native-android/app/src/main/java/in/newstally/app/update/NativeAppUpdater.kt \
+            native-android/app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt \
+            native-android/app/src/main/java/in/newstally/app/ui/NativeStaticTranslations.kt \
+            native-android/app/src/main/java/in/newstally/app/ui/NativeYearEndEditionScreen.kt
+          git -C "$SOURCE_DIR" add native-android/app/src/test/java/in/newstally/app/ui/NativeStaticTranslationsTest.kt || true
+          git -C "$SOURCE_DIR" commit -m "feat(android): add 2026 year-end edition and updates API"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+          echo "Private review branch created through the public builder: $TARGET_BRANCH"
+
+      - name: Remove temporary private source checkout
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-year-end-2026"
