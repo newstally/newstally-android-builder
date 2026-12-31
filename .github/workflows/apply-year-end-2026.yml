@@ -87,7 +87,7 @@ jobs:
             native-android/app/src/main/java/in/newstally/app/ui/NativeYearEndEditionScreen.kt
           git -C "$SOURCE_DIR" add native-android/app/src/test/java/in/newstally/app/ui/NativeStaticTranslationsTest.kt || true
           git -C "$SOURCE_DIR" commit -m "feat(android): add 2026 year-end edition and updates API"
-          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
           echo "Private review branch created through the public builder: $TARGET_BRANCH"
 
       - name: Remove temporary private source checkout
