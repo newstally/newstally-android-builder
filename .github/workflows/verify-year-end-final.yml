@@ -1,0 +1,103 @@
+name: Final verification - NewsTally 2026 Year-End Edition Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".verify-year-end-final"
+      - ".github/workflows/verify-year-end-final.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private NewsTally Android review branch
+        required: true
+        default: feature/year-end-2026-edition-android-20261231
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-year-end-2026-android-verify-final
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'verify(android):') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve private review branch
+        id: refs
+        env:
+          INPUT_SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          set -euo pipefail
+          SOURCE_REF="${INPUT_SOURCE_REF:-feature/year-end-2026-edition-android-20261231}"
+          [[ "$SOURCE_REF" =~ ^feature/[A-Za-z0-9._/-]+$ ]] || { echo "::error::Invalid private review branch."; exit 1; }
+          echo "source_ref=$SOURCE_REF" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+
+      - name: Configure Android SDK 37.2
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::Android SDK command-line tools are missing."
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" "platform-tools" "platforms;android-37.2" "build-tools;36.0.0"
+
+      - name: Fetch private review branch through the public builder
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ steps.refs.outputs.source_ref }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-year-end-final-verify"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$SOURCE_REF" --single-branch https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
+
+      - name: Run native unit tests, Kotlin compilation and debug assemble
+        working-directory: ${{ runner.temp }}/newstally-year-end-final-verify/native-android
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --max-workers=2 --stacktrace --console=plain \
+            :ntm-design:testDebugUnitTest \
+            :app:testDebugUnitTest \
+            :ntm-design:compileDebugKotlin \
+            :app:compileDebugKotlin \
+            :app:assembleDebug
+
+      - name: Verification summary (no publish)
+        run: |
+          {
+            echo "### NewsTally Year-End Edition verification completed"
+            echo "- Private branch: ${{ steps.refs.outputs.source_ref }}"
+            echo "- Native unit tests, Kotlin compilation and debug APK assembly succeeded."
+            echo "- This was a debug verification only; no signed release or production publish occurred."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove private source checkout
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-year-end-final-verify"
