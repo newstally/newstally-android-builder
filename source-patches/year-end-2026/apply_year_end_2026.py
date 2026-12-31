@@ -209,15 +209,14 @@ entries = '''        "2026 Year-End Edition" to listOf(
 if ts.count(marker) != 1:
     raise SystemExit("translation phrase-map insertion point was not unique")
 ts = ts.replace(marker, entries + marker, 1)
-end_marker = "    )\n}"
-i = ts.rfind(end_marker)
-if i < 0:
-    raise SystemExit("Hinglish dictionary end was not found")
+hinglish_marker = "    private val hinglish = mapOf(\n"
+if ts.count(hinglish_marker) != 1:
+    raise SystemExit("Hinglish dictionary opening was not unique")
 hinglish = '''        "2026 Year-End Edition" to "2026 Year-End Edition",
         "Stories from the NewsTally 2026 archive" to "NewsTally 2026 archive ki stories",
         "Explore the 2026 archive" to "2026 archive dekhein",
 '''
-ts = ts[:i] + hinglish + ts[i:]
+ts = ts.replace(hinglish_marker, hinglish_marker + hinglish, 1)
 translations.write_text(ts, encoding="utf-8")
 
 # Assert critical native routes exist after patching.
