@@ -1,0 +1,55 @@
+name: Add NewsTally App Updates screen (public builder)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".add-year-end-app-updates"
+      - "source-patches/year-end-2026/add-app-updates-screen.py"
+      - ".github/workflows/add-year-end-app-updates.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-year-end-app-updates
+  cancel-in-progress: false
+
+jobs:
+  extend-review-branch:
+    if: "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'stage(android):') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Extend the existing private review branch
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-year-end-app-updates"
+          TARGET_BRANCH="feature/year-end-2026-edition-android-20261231"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$TARGET_BRANCH" --single-branch https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          python -m py_compile source-patches/year-end-2026/add-app-updates-screen.py
+          python source-patches/year-end-2026/add-app-updates-screen.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          git -C "$SOURCE_DIR" add \
+            native-android/app/src/main/java/in/newstally/app/update/NativeAppUpdater.kt \
+            native-android/app/src/main/java/in/newstally/app/ui/NativeProfileHub.kt \
+            native-android/app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt \
+            native-android/app/src/main/java/in/newstally/app/ui/NativeAppUpdatesScreen.kt
+          git -C "$SOURCE_DIR" commit -m "feat(android): add Profile app updates and Cloudflare release notes"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+
+      - name: Remove private checkout
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-year-end-app-updates"
