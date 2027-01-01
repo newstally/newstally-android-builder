@@ -75,7 +75,7 @@ jobs:
           git -C "$SOURCE_DIR" add native-android/app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt
           git -C "$SOURCE_DIR" diff --cached --check
           git -C "$SOURCE_DIR" commit -m "fix(android): load Daybook editions from B2 API"
-          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+          git -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
           echo "Native Android Daybook B2 API fix pushed to $TARGET_BRANCH." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove private source checkout
