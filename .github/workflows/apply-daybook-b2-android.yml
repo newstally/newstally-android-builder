@@ -1,0 +1,83 @@
+name: Apply native Android Daybook B2 API fix
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".apply-daybook-b2-android"
+      - "source-patches/daybook-b2-android/**"
+      - ".github/workflows/apply-daybook-b2-android.yml"
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: Private NewsTally native Android branch to update
+        required: true
+        default: feature/year-end-2026-edition-android-20261231
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newstally-android-daybook-b2
+  cancel-in-progress: false
+
+jobs:
+  apply-native-daybook-b2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out public builder patch files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve private Android source branch
+        id: ref
+        shell: bash
+        env:
+          INPUT_TARGET: ${{ inputs.target_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TARGET_BRANCH="${INPUT_TARGET}"
+          else
+            TARGET_BRANCH="$(sed -n 's/^target_branch=//p' .apply-daybook-b2-android | head -n1)"
+          fi
+          [[ "$TARGET_BRANCH" =~ ^feature/[A-Za-z0-9._/-]+$ ]] || { echo "::error::Target must be a feature/* branch."; exit 1; }
+          echo "target_branch=$TARGET_BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Patch private Android source and push through public builder
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          TARGET_BRANCH: ${{ steps.ref.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}" || { echo "::error::SOURCE_REPO_TOKEN is missing."; exit 1; }
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          SOURCE_DIR="$RUNNER_TEMP/newstally-android-daybook-b2"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" clone --branch "$TARGET_BRANCH" --single-branch --depth 1 https://github.com/newstally/newstallyv1.git "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" config user.name "NewsTally Public Builder"
+          git -C "$SOURCE_DIR" config user.email "actions@users.noreply.github.com"
+          git -C "$SOURCE_DIR" config http.extraheader "AUTHORIZATION: basic $AUTH"
+          python -m py_compile source-patches/daybook-b2-android/apply_daybook_b2_android.py
+          python source-patches/daybook-b2-android/apply_daybook_b2_android.py "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" diff --check
+          if git -C "$SOURCE_DIR" diff --quiet; then
+            echo "Native Android Daybook B2 API fix is already applied."
+            exit 0
+          fi
+          git -C "$SOURCE_DIR" add native-android/app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt
+          git -C "$SOURCE_DIR" diff --cached --check
+          git -C "$SOURCE_DIR" commit -m "fix(android): load Daybook editions from B2 API"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" push origin "HEAD:$TARGET_BRANCH"
+          echo "Native Android Daybook B2 API fix pushed to $TARGET_BRANCH." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove private source checkout
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-android-daybook-b2"
