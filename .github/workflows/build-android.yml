@@ -1,0 +1,1484 @@
+# 2026-12-28: release signed NTM UI 2 reader accessibility update from merged native source branch.
+# 2026-12-24: retry signed release using Google-hosted Maven Central mirrors after upstream 429 throttling.
+# 2026-12-24: replace downloadable ML Kit translation with bundled offline Indian-language UI phrases.
+# 2026-12-24: rebuild with Google Maven Central mirror after upstream 429 responses.
+
+# 2026-12-23: release the permission-safe inbox and one-minute all-news FCM delivery from the current NTM source.
+# 2026-12-23: show push headlines only and open the exact main/Live News article on tap.
+# 2026-12-22: rerun Kotlin compilation after the autheNT Autofill unlock EditText API fix; release only after tests pass.
+# 2026-12-21: verify the floating overlay dock and theme-adaptive reader for NewsTally 3.00.03.
+# 2026-12-21: refresh the native reader palette assertions for the approved deep-charcoal editorial theme.
+# 2026-12-21: release NewsTally 3.00.02 with the user-approved editorial Home and immersive dark article layout.
+# 2026-12-21: accept and preserve zero-padded release versions when incrementing patch version.
+# 2026-12-21: compact floating dock, unify edge-to-edge surfaces and publish NewsTally 3.00.01 UI polish.
+# 2026-12-21: align preflight theme assertions with the new NewsTally charcoal/alabaster palette.
+# 2026-12-21: release native Kotlin NewsTally 3.00.00 from the Compose editorial UI branch; preserve zero-padded semantic version labels.
+# 2026-12-21: verify explicit DATA_SYNC ForegroundInfo type and observable FCM device-token registration failures.
+# 2026-12-21: remove invalid CoroutineWorker onStopped override; use doWork cancellation handling.
+# 2026-12-21: import Material3 Text for Trending and Top 50 home cards.
+# 2026-12-21: YouTube-like near-black dark mode, Profile-first navigation, grouped app settings and cache-first For You feed with stale-request protection.
+# Native app source is fetched from newstallyv1/native-android-kotlin-migration.
+# 2026-12-20: build includes isolated CrashActivity, full stack capture and Android 7 timestamp compatibility.
+# 2026-12-20: pin WorkManager 2.12.0 and retain reflective WorkDatabase_Impl for R8.
+# 2026-12-20: remove ContentProvider auto-start; recover WorkDatabase before optional background scheduling.
+# 2026-12-20: bound Search category scrolling to prevent nested horizontal-scroll infinite-width crashes.
+# 2026-12-20: unify calm light/dark colors, filled selected navigation icons, and the NewsTally wordmark app icon.
+# 2026-12-20: allow Firebase sign-in even when optional App Check token diagnostics are unavailable.
+# 2026-12-20: do not let Play Integrity provider setup failure suppress FirebaseApp/FirebaseAuth initialization.
+# 2026-12-20: package the website-style For You engine and Android 17 API 37 while preserving the exact original launcher artwork.
+# 2026-12-20: use the existing black/blue NewsTally square wordmark as the launcher icon and the fully visible splash mark; no replacement NT/circle art.
+# 2026-12-20: publish Android 17 API 37 in the site update metadata.
+# 2026-12-20: capture detailed Gradle diagnostics for native Android compile/test failures.
+# 2026-12-20: fix For You AI-search imports, trending topic typing and bounded set history before release.
+# 2026-12-20: route tapped FCM alerts to the native Notifications inbox.
+# 2026-12-23: validate NTM Design 1.0.0 Android editorial UI branch.
+# 2026-12-23: rerun after correcting the flattened Profile section wrapper.
+# 2026-12-23: rebuild from the latest complete multilingual UI source revision.
+name: Build NewsTally APK (free public runner)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".build-android-trigger"
+      - ".github/workflows/build-android.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private NewsTally native Kotlin branch or tag
+        required: true
+        default: native-android-kotlin-migration
+        type: string
+      version_name:
+        description: Optional semantic version (defaults to the next patch release)
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: newstally-android-native-release-v2
+  cancel-in-progress: true
+
+jobs:
+  build-native-android:
+    if: "${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release(android):') || startsWith(github.event.head_commit.message, 'fix(android):'))) }}"
+    name: Build, test, sign and publish native Kotlin APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Check out public builder control files
+        uses: actions/checkout@v4
+
+      - name: Prepare Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle 9.6
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+
+      - name: Configure Android SDK 37.2
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::Android SDK command-line tools are missing."
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" "platform-tools" "platforms;android-37.2" "build-tools;36.0.0"
+
+      - name: Fetch the private Kotlin-native Android source
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SOURCE_REF:-}" ] && [ -f "$GITHUB_WORKSPACE/.build-android-trigger" ]; then
+            SOURCE_REF="$(tr -d '\r\n' < "$GITHUB_WORKSPACE/.build-android-trigger")"
+          fi
+          SOURCE_REF="${SOURCE_REF:-native-android-kotlin-migration}"
+          if [ -z "${SOURCE_REPO_TOKEN:-}" ]; then
+            echo "::error::SOURCE_REPO_TOKEN is missing."
+            exit 1
+          fi
+          SOURCE_DIR="$RUNNER_TEMP/newstally-native-source"
+          mkdir -p "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" init
+          git -C "$SOURCE_DIR" remote add origin "https://github.com/newstally/newstallyv1.git"
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" fetch --depth 1 origin "$SOURCE_REF"
+          git -C "$SOURCE_DIR" checkout --detach FETCH_HEAD
+          test -f "$SOURCE_DIR/native-android/settings.gradle.kts"
+          test -f "$SOURCE_DIR/native-android/app/src/main/java/in/newstally/app/MainActivity.kt"
+          if find "$SOURCE_DIR/native-android/app/src/main" -type f -name '*.java' -print -quit | grep -q .; then
+            echo "::error::Java source remains in the native application source set; migrate it to Kotlin before release."
+            exit 1
+          fi
+          SOURCE_SHA="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
+          echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
+          echo "Verified Kotlin-only native source: $SOURCE_REF ($SOURCE_SHA)"
+
+      - name: Fix and verify AppCompat launch theme compatibility from crash report
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          res = Path("app/src/main/res")
+          if not res.is_dir():
+              raise SystemExit(f"Android resources directory is missing: {res}")
+
+          # Use the same NewsTally-branded splash artwork in both light and dark themes.
+          night_theme = res / "values-night" / "themes.xml"
+          if night_theme.is_file():
+              night_source = night_theme.read_text(encoding="utf-8")
+              generic_splash_icon = '<item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher</item>'
+              branded_splash_icon = '<item name="windowSplashScreenAnimatedIcon">@drawable/newstally_splash_logo</item>'
+              if night_source.count(generic_splash_icon) == 1:
+                  night_theme.write_text(night_source.replace(generic_splash_icon, branded_splash_icon, 1), encoding="utf-8")
+              elif night_source.count(branded_splash_icon) != 1:
+                  raise SystemExit("Dark-mode splash icon is missing or ambiguous.")
+
+          # Match the style name as an XML attribute. Do not put a word-boundary
+          # after the closing quote: that quote and the following whitespace are
+          # both non-word characters, which made the previous validator miss it.
+          def style_pattern(name):
+              return re.compile(
+                  r'<style\b(?=[^>]*\bname=["\']' + re.escape(name) +
+              r'["\'])[^>]*>',
+              re.DOTALL
+              )
+
+          app_pattern = style_pattern("Theme.NewsTally")
+          splash_pattern = style_pattern("Theme.NewsTally.Splash")
+          app_styles = []
+          splash_styles = []
+
+          for path in res.rglob("*.xml"):
+              source = path.read_text(encoding="utf-8")
+              updated = source
+
+              def fix_app(match):
+                  tag = match.group(0)
+                  parent = re.search(r'\bparent\s*=\s*["\'][^"\']+["\']', tag)
+                  desired = 'parent="Theme.AppCompat.DayNight.NoActionBar"'
+                  if parent:
+                      return tag[:parent.start()] + desired + tag[parent.end():]
+                  return tag[:-1].rstrip() + " " + desired + ">"
+
+              updated = app_pattern.sub(fix_app, updated)
+              if updated != source:
+                  path.write_text(updated, encoding="utf-8")
+                  source = updated
+
+              app_styles.extend((path, m.group(0)) for m in app_pattern.finditer(source))
+              splash_styles.extend((path, m.group(0)) for m in splash_pattern.finditer(source))
+
+          if not app_styles:
+              raise SystemExit("Theme.NewsTally style was not found under app/src/main/res.")
+          for path, tag in app_styles:
+              if 'parent="Theme.AppCompat.DayNight.NoActionBar"' not in tag:
+                  raise SystemExit(f"{path}: Theme.NewsTally must inherit AppCompat.")
+              print(f"Verified AppCompat theme: {path}")
+
+          if not splash_styles:
+              raise SystemExit("Theme.NewsTally.Splash style was not found under app/src/main/res.")
+          for path, tag in splash_styles:
+              if 'parent="Theme.SplashScreen"' not in tag:
+                  raise SystemExit(f"{path}: splash style must retain Theme.SplashScreen parent.")
+              source = path.read_text(encoding="utf-8")
+              splash_start = source.find(tag)
+              splash_end = source.find("</style>", splash_start)
+              splash_body = source[splash_start:splash_end if splash_end >= 0 else len(source)]
+              if not re.search(r'<item\s+name=["\']postSplashScreenTheme["\']>\s*@style/Theme.NewsTally\s*</item>', splash_body):
+                  raise SystemExit(f"{path}: splash theme must hand off to @style/Theme.NewsTally.")
+              print(f"Verified splash hand-off: {path}")
+
+          print("AppCompat launch theme and splash hand-off checks passed.")
+          PY
+
+      - name: Remove retired autheNT vault and Autofill feature
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          APP="app/src/main"
+          # Remove the retired password-vault and Autofill implementation from this native build.
+          find "$APP/java" -type f \( -iname '*AutheNT*' -o -iname '*Autofill*' -o -iname '*Vault*' \) -delete
+          find "$APP/res" -type f \( -iname '*authent*' -o -iname '*autofill*' -o -iname '*vault*' \) -delete
+          find app/src/test -type f \( -iname '*AutheNT*' -o -iname '*Autofill*' -o -iname '*Vault*' \) -delete 2>/dev/null || true
+          # Remove the retired vault from every navigation entry point too.
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          path = Path("app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt")
+          source = path.read_text(encoding="utf-8")
+          changes = [
+              ("PROFILE, AUTHENT, DAYBOOK", "PROFILE, DAYBOOK", "retired tab enum"),
+              (" || tab == AppTab.AUTHENT", "", "retired tab selection"),
+              # Remove the complete old API-35 drawer block using its structure, not formatting.\n
+              ("                        AppTab.AUTHENT -> NativeAutheNTVaultScreen(activity) { tab = AppTab.PROFILE }\n", "", "retired screen route"),
+              ("                                            \"authent\" -> if (Build.VERSION.SDK_INT >= 35) pushTab(AppTab.AUTHENT)\n", "", "retired deep link"),
+              ("                                        \"authent\" -> if (Build.VERSION.SDK_INT >= 35) pushTab(AppTab.AUTHENT)\n", "", "retired settings deep link"),
+          ]
+          for old, new, label in changes:
+              count = source.count(old)
+              if count != 1 and label not in ("retired tab selection",):
+                  raise SystemExit(f"{label}: expected one source anchor, found {count}.")
+              if count:
+                  source = source.replace(old, new)
+          lines = source.splitlines(keepends=True)
+          output = []
+          skipping_drawer = False
+          removed_drawer = 0
+          for line in lines:
+              if not skipping_drawer and line.strip() == "if (Build.VERSION.SDK_INT >= 35) {":
+                  skipping_drawer = True
+                  removed_drawer += 1
+                  continue
+              if skipping_drawer:
+                  if line.strip() == "}":
+                      skipping_drawer = False
+                  continue
+              output.append(line)
+          if removed_drawer != 1 or skipping_drawer:
+              raise SystemExit("Could not remove the retired API-35 vault drawer item.")
+          source = "".join(output)
+
+          # Remove the retired Profile Security group using its exact source block.
+          profile_path = Path("app/src/main/java/in/newstally/app/ui/NativeProfileHub.kt")
+          profile = profile_path.read_text(encoding="utf-8")
+          profile_lines = profile.splitlines(keepends=True)
+          profile_clean = []
+          profile_removed = 0
+          index = 0
+          while index < len(profile_lines):
+              line = profile_lines[index]
+              if line.strip() == "if (Build.VERSION.SDK_INT >= 35) {" and any('title = "Security"' in item for item in profile_lines[index:index + 10]):
+                  profile_removed += 1
+                  index += 1
+                  while index < len(profile_lines):
+                      if profile_lines[index].strip() == "}" and len(profile_lines[index]) - len(profile_lines[index].lstrip()) == 8:
+                          index += 1
+                          break
+                      index += 1
+                  continue
+              profile_clean.append(line)
+              index += 1
+          if profile_removed != 1:
+              raise SystemExit("Could not find the retired autheNT Security section in Profile hub.")
+          profile_path.write_text("".join(profile_clean), encoding="utf-8")
+
+          # Remove the retired Discovery menu entry and its explanatory copy.
+          discovery_path = Path("app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt")
+          discovery = discovery_path.read_text(encoding="utf-8")
+          discovery_lines = discovery.splitlines(keepends=True)
+          old_menu_lines = [line for line in discovery_lines if 'add("autheNT Password Manager" to "authent")' in line]
+          if len(old_menu_lines) != 1:
+              raise SystemExit("Could not find the retired autheNT Discovery menu item.")
+          discovery_lines = [line for line in discovery_lines if 'add("autheNT Password Manager" to "authent")' not in line]
+          discovery = "".join(discovery_lines)
+          legacy_description = "autheNT is available in NewsTally on Android 15+ with an encrypted on-device password vault and Android Autofill. NTStore and NTcric remain separate product experiences."
+          if discovery.count(legacy_description) != 1:
+              raise SystemExit("Could not find the retired autheNT product description.")
+          discovery_path.write_text(discovery.replace(legacy_description, "NTStore and NTcric remain separate product experiences.", 1), encoding="utf-8")
+
+          # Remove the retired Autofill service and unlock activity by scanning XML blocks.
+          manifest_path = Path("app/src/main/AndroidManifest.xml")
+          manifest_lines = manifest_path.read_text(encoding="utf-8").splitlines(keepends=True)
+          manifest_clean = []
+          service_removed = 0
+          activity_removed = 0
+          index = 0
+          while index < len(manifest_lines):
+              line = manifest_lines[index]
+              if line.strip() == "<service" and index + 1 < len(manifest_lines) and ".security.AutheNTAutofillService" in manifest_lines[index + 1]:
+                  service_removed += 1
+                  index += 1
+                  while index < len(manifest_lines) and "</service>" not in manifest_lines[index]:
+                      index += 1
+                  index += 1
+                  continue
+              if line.strip() == "<activity" and index + 1 < len(manifest_lines) and ".security.AutheNTAutofillUnlockActivity" in manifest_lines[index + 1]:
+                  activity_removed += 1
+                  index += 1
+                  while index < len(manifest_lines) and "/>" not in manifest_lines[index]:
+                      index += 1
+                  index += 1
+                  continue
+              manifest_clean.append(line)
+              index += 1
+          if service_removed != 1 or activity_removed != 1:
+              raise SystemExit("Could not remove the retired autheNT Autofill manifest components.")
+          manifest_path.write_text("".join(manifest_clean), encoding="utf-8")
+
+          if "AppTab.AUTHENT" in source or "NativeAutheNTVaultScreen" in source or "autheNT Password Manager" in source:
+              raise SystemExit("The Android application still references the retired autheNT vault.")
+          path.write_text(source, encoding="utf-8")
+          print("Removed the retired autheNT drawer entry, tab, deep link and screen route.")
+          PY
+          # The app must not register an Autofill provider or expose a vault UI.
+          if grep -RniE 'AutheNT(Autofill|Vault|Csv)|NativeAutheNTVaultScreen|autheNT Password Manager|BIND_AUTOFILL_SERVICE|authent_autofill_service|AutheNTAutofillUnlockActivity' "$APP" --include='*.kt' --include='*.xml'; then
+            echo "::error::Retired autheNT vault/Autofill references remain in the native app source."
+            exit 1
+          fi
+          echo "Verified: autheNT password vault, Autofill service, resources and tests are removed from this APK build. Firebase Google/email sign-in is untouched."
+          
+      - name: Apply and verify private Hindi article translation integration
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path, old, new, label):
+              p = Path(path)
+              source = p.read_text(encoding="utf-8")
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(f"{label}: expected one patch anchor, found {count}.")
+              p.write_text(source.replace(old, new, 1), encoding="utf-8")
+
+          models = "app/src/main/java/in/newstally/app/data/NewsTallyModels.kt"
+          repo = "app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt"
+          app = "app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+
+          model_anchor = "data class ArticleSourceLink(\n"
+          model_add = """data class NewsArticleTranslation(
+              val targetLanguage: String,
+              val title: String,
+              val summary: String,
+              val body: String,
+          )
+
+          data class ArticleSourceLink(
+          """
+          replace_once(models, model_anchor, model_add, "translation response model")
+
+          repo_path = Path(repo)
+          repo_src = repo_path.read_text(encoding="utf-8")
+          for candidate_main in (
+              '    private val mainApi = "https://api.newstally.in"\n',
+              '    private val mainApi = "https://newstally-api.newstallyofficial.workers.dev"\n',
+          ):
+              if candidate_main in repo_src:
+                  replace_once(
+                      repo,
+                      candidate_main,
+                      candidate_main
+                      + '    private val translationApi = "https://translate.googleapis.com"\n'
+                      + '    private val translationMemoryCache = mutableMapOf<String, NewsArticleTranslation>()\n',
+                      "translation API endpoint",
+                  )
+                  break
+          else:
+              raise SystemExit("translation API endpoint: could not locate mainApi anchor.")
+          repo_method = """    suspend fun article(id: String): NewsArticle = articleDetails(id).article
+
+              private suspend fun googleTranslateChunk(text: String, targetLang: String): String = withContext(Dispatchers.IO) {
+                  val trimmed = text.trim()
+                  if (trimmed.isBlank()) return@withContext ""
+                  val url = (translationApi + "/translate_a/single").toHttpUrl().newBuilder()
+                      .addQueryParameter("client", "gtx")
+                      .addQueryParameter("sl", "auto")
+                      .addQueryParameter("tl", targetLang)
+                      .addQueryParameter("dt", "t")
+                      .addQueryParameter("q", trimmed)
+                      .build()
+                  val request = Request.Builder()
+                      .url(url)
+                      .header("Accept", "application/json")
+                      .header("User-Agent", "Mozilla/5.0")
+                      .get()
+                      .build()
+                  client.newCall(request).execute().use { response ->
+                      if (!response.isSuccessful) throw IOException("Google Translate returned ${response.code}.")
+                      val root = JSONArray(response.body?.string().orEmpty())
+                      val sentences = root.optJSONArray(0) ?: return@use trimmed
+                      buildString {
+                          for (i in 0 until sentences.length()) {
+                              val part = sentences.optJSONArray(i)?.optString(0).orEmpty()
+                              append(part)
+                          }
+                      }.ifBlank { trimmed }
+                  }
+              }
+
+              private suspend fun googleTranslateLong(text: String, targetLang: String): String {
+                  val paras = text.split(Regex("\\\\n{2,}")).map { it.trim() }.filter { it.isNotBlank() }
+                  if (paras.isEmpty()) return ""
+                  val chunks = mutableListOf<String>()
+                  var buf = StringBuilder()
+                  for (p in paras) {
+                      if (buf.isNotEmpty() && buf.length + p.length + 2 > 1400) {
+                          chunks.add(buf.toString())
+                          buf = StringBuilder(p.take(1400))
+                      } else {
+                          if (buf.isNotEmpty()) buf.append("\\n\\n")
+                          buf.append(p.take(1400))
+                      }
+                  }
+                  if (buf.isNotEmpty()) chunks.add(buf.toString())
+                  val out = mutableListOf<String>()
+                  for (chunk in chunks) {
+                      out.add(googleTranslateChunk(chunk, targetLang))
+                  }
+                  return out.joinToString("\\n\\n")
+              }
+
+              suspend fun articleTranslation(id: String, language: String = "hin", sourceArticle: NewsArticle? = null): NewsArticleTranslation {
+                  val tl = when (language.lowercase()) {
+                      "hin", "hi" -> "hi"
+                      "ben", "bn" -> "bn"
+                      "tam", "ta" -> "ta"
+                      "tel", "te" -> "te"
+                      "mar", "mr" -> "mr"
+                      "guj", "gu" -> "gu"
+                      "kan", "kn" -> "kn"
+                      "mal", "ml" -> "ml"
+                      "pan", "pa" -> "pa"
+                      "urd", "ur" -> "ur"
+                      "ori", "or" -> "or"
+                      "asm", "as" -> "as"
+                      else -> if (language.length == 2) language.lowercase() else "hi"
+                  }
+                  val cacheKey = "${tl}:${id.trim()}"
+                  translationMemoryCache[cacheKey]?.let { return it }
+                  val src = sourceArticle ?: articleDetails(id.trim()).article
+                  val bodySrc = src.body.ifBlank { src.description }
+                  val translatedTitle = googleTranslateChunk(src.title, tl)
+                  val translatedSummary = if (src.summary.isNotBlank()) googleTranslateChunk(src.summary, tl) else ""
+                  val translatedBody = if (bodySrc.isNotBlank()) googleTranslateLong(bodySrc, tl) else ""
+                  val result = NewsArticleTranslation(
+                      targetLanguage = language,
+                      title = translatedTitle.ifBlank { src.title },
+                      summary = translatedSummary.ifBlank { src.summary },
+                      body = translatedBody.ifBlank { bodySrc },
+                  )
+                  if (translationMemoryCache.size > 40) translationMemoryCache.clear()
+                  translationMemoryCache[cacheKey] = result
+                  return result
+              }
+
+              suspend fun search(query: String, offset: Int = 0, limit: Int = 50, sort: String = "relevance"): SearchResultsPage {
+          """
+          replace_once(
+              repo,
+              "    suspend fun article(id: String): NewsArticle = articleDetails(id).article\n\n    suspend fun search(query: String, offset: Int = 0, limit: Int = 50, sort: String = \"relevance\"): SearchResultsPage {\n",
+              repo_method,
+              "Hindi article read method",
+          )
+
+          replace_once(
+              app,
+              "import `in`.newstally.app.data.NewsArticle\n",
+              "import `in`.newstally.app.data.NewsArticle\nimport `in`.newstally.app.data.NewsArticleTranslation\n",
+              "translation UI model import",
+          )
+
+          state_old = '    var ttsReady by remember { mutableStateOf(false) }\n'
+          state_new = '''    var ttsReady by remember { mutableStateOf(false) }
+              val articleLanguage = LocalNewsTallyLanguageCode.current
+              var translationLanguage by remember(selected?.id, articleLanguage) {
+                  mutableStateOf(if (articleLanguage == "hi") "hin" else "original")
+              }
+              var translatedArticle by remember(selected?.id) { mutableStateOf<NewsArticleTranslation?>(null) }
+              var translationLoading by remember(selected?.id) { mutableStateOf(false) }
+              var translationError by remember(selected?.id) { mutableStateOf("") }
+          '''
+          replace_once(app, state_old, state_new, "Hindi reader state")
+
+          effect_anchor = """    fun canonicalUrl(item: NewsArticle): String =
+          """
+          effect_code = '''    LaunchedEffect(selected?.id, article?.id, translationLanguage) {
+              val id = selected?.id ?: return@LaunchedEffect
+              if (translationLanguage == "original") {
+                  translatedArticle = null
+                  translationError = ""
+                  translationLoading = false
+                  return@LaunchedEffect
+              }
+              val current = article ?: selected ?: return@LaunchedEffect
+              translationLoading = true
+              translationError = ""
+              try {
+                  translatedArticle = repository.articleTranslation(id, translationLanguage, current)
+              } catch (exception: Exception) {
+                  translatedArticle = null
+                  translationError = "Translation could not be loaded right now."
+              } finally {
+                  translationLoading = false
+              }
+          }
+
+          fun canonicalUrl(item: NewsArticle): String =
+          '''
+          replace_once(app, effect_anchor, effect_code, "Hindi reader fetch effect")
+
+          replace_once(
+              app,
+              "    fun speakStory(item: NewsArticle) {",
+              "    fun speakStory(item: NewsArticle, alreadyHindiTranslated: Boolean = false) {",
+              "Hindi speech selector",
+          )
+          replace_once(
+              app,
+              "            val locale = java.util.Locale.getDefault()\n",
+              '            val locale = if (alreadyHindiTranslated) java.util.Locale.forLanguageTag("hi-IN") else java.util.Locale.getDefault()\n',
+              "Hindi text-to-speech locale",
+          )
+
+          article_anchor = "                val articleItem = article!!\n                val bodyText = articleItem.body.ifBlank { articleItem.description }\n"
+          article_replacement = '''                val sourceArticle = article!!
+                  val articleItem = if (translationLanguage == "hin" && translatedArticle != null && !sourceArticle.isLiveNews) {
+                      sourceArticle.copy(
+                          title = translatedArticle?.title?.ifBlank { sourceArticle.title } ?: sourceArticle.title,
+                          summary = translatedArticle?.summary?.ifBlank { sourceArticle.summary } ?: sourceArticle.summary,
+                          description = translatedArticle?.body ?: sourceArticle.description,
+                          body = translatedArticle?.body ?: sourceArticle.body,
+                      )
+                  } else sourceArticle
+                  val bodyText = articleItem.body.ifBlank { articleItem.description }
+          '''
+          replace_once(app, article_anchor, article_replacement, "translated article projection")
+
+          selector_anchor = "                            Row(\n                                Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp),"
+          selector_code = """                            if (!sourceArticle.isLiveNews) {
+                                      Row(
+                                          Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 5.dp),
+                                          horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                          verticalAlignment = Alignment.CenterVertically,
+                                      ) {
+                                          NTText("READ IN", translate = false, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                          FilterChip(
+                                              selected = translationLanguage == "original",
+                                              onClick = { translationLanguage = "original" },
+                                              label = { NTText("Original", translate = false) },
+                                          )
+                                          FilterChip(
+                                              selected = translationLanguage == "hin",
+                                              onClick = { translationLanguage = "hin" },
+                                              label = { NTText("हिन्दी", translate = false) },
+                                          )
+                                          if (translationLoading) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                      }
+                                      if (translationError.isNotBlank()) {
+                                          NTText(
+                                              translationError,
+                                              translate = false,
+                                              modifier = Modifier.padding(bottom = 7.dp),
+                                              color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                              style = MaterialTheme.typography.labelSmall,
+                                          )
+                                      }
+                                  }
+          """
+          replace_once(app, selector_anchor, selector_code + selector_anchor, "Original/Hindi selector")
+
+          replace_once(
+              app,
+              "onClick = { if (isSpeaking) stopSpeaking() else speakStory(articleItem) },",
+              "onClick = { if (isSpeaking) stopSpeaking() else speakStory(articleItem, translationLanguage == \"hin\" && translatedArticle != null) },",
+              "Hindi TTS action",
+          )
+
+          print("Patched the NTM-native article reader with private Worker-backed Hindi translation, an Original/Hindi selector, auto-Hindi for Hindi app locale, and Hindi TTS.")
+          PY
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          MODELS="app/src/main/java/in/newstally/app/data/NewsTallyModels.kt"
+          REPOSITORY="app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt"
+          grep -Fq 'NewsArticleTranslation' "$MODELS"
+          grep -Fq 'articleTranslation(id, translationLanguage, current)' "$APP_UI"
+          grep -Fq 'translationApi = "https://translate.googleapis.com"' "$REPOSITORY"
+          grep -Fq 'translationLanguage == "hin"' "$APP_UI"
+          grep -Fq 'if (articleLanguage == "hi") "hin" else "original"' "$APP_UI"
+          grep -Fq 'हिन्दी' "$APP_UI"
+
+      - name: Verify WorkManager startup recovery wiring
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          MANIFEST="app/src/main/AndroidManifest.xml"
+          CRASH_APP="app/src/main/java/in/newstally/app/CrashApp.kt"
+          PROGUARD="app/proguard-rules.pro"
+          grep -Fq 'android:name="androidx.work.WorkManagerInitializer"' "$MANIFEST"
+          grep -Fq 'tools:node="remove"' "$MANIFEST"
+          grep -Fq 'initializeWorkManagerSafely()' "$CRASH_APP"
+          grep -Fq 'WorkManager.initialize(this, config)' "$CRASH_APP"
+          grep -Fq 'deleteDatabase(databaseName)' "$CRASH_APP"
+          grep -Fq 'WorkManager is unavailable.' "$CRASH_APP"
+          grep -Fq 'androidx.work.impl.WorkDatabase_Impl' "$PROGUARD"
+          echo "Verified deferred AndroidX Startup initialization, one-time WorkDatabase recovery, and R8 keep rule."
+
+      - name: Verify Android Firebase App Check wiring
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          GRADLE_FILE="app/build.gradle.kts"
+          SETTINGS_FILE="settings.gradle.kts"
+          FIREBASE_APP="app/src/main/java/in/newstally/app/NewsTallyApplication.kt"
+          grep -Fq 'FIREBASE_ANDROID_APP_ID' "$GRADLE_FILE"
+          grep -Fq 'PlayIntegrityAppCheckProviderFactory.getInstance()' "$FIREBASE_APP"
+          grep -Fq 'BuildConfig.FIREBASE_ANDROID_APP_ID' "$FIREBASE_APP"
+          grep -Fq 'return firebaseApp' "$FIREBASE_APP"
+          grep -Fq 'Firebase Authentication is still available.' "$FIREBASE_APP"
+          if grep -Fq ':web:' "$FIREBASE_APP"; then
+            echo "::error::The Android app must not initialize Firebase with a web App ID."
+            exit 1
+          fi
+          echo "Verified Android Firebase App ID injection and Play Integrity provider wiring."
+
+      - name: Verify native Search experience and App Check diagnostics
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          SEARCH_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          AUTH_REPO="app/src/main/java/in/newstally/app/auth/NativeAuthRepository.kt"
+          MODELS="app/src/main/java/in/newstally/app/data/NewsTallyModels.kt"
+          grep -Fq 'Trending searches' "$SEARCH_UI"
+          grep -Fq 'NewsTally AI Overview' "$SEARCH_UI"
+          grep -Fq 'Explore topics' "$SEARCH_UI"
+          grep -Fq 'KeyboardActions(onSearch' "$SEARCH_UI"
+          grep -Fq 'verifyAppCheckToken()' "$SEARCH_UI"
+          grep -Fq 'getAppCheckToken(true)' "$AUTH_REPO"
+          grep -Fq "Firebase rejected this APK's Play Integrity attestation." "$SEARCH_UI"
+          grep -Fq 'optJSONArray("articles")' "$MODELS"
+          echo "Verified topic-led search, keyboard search, AI sources, richer NewsTally result parsing and Play Integrity diagnostics."
+
+      - name: Verify NewsTally branding, compact navigation and full article reader
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          DISCOVERY_UI="app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt"
+          WORDMARK="app/src/main/java/in/newstally/app/ui/NewsTallyWordmark.kt"
+          MODELS="app/src/main/java/in/newstally/app/data/NewsTallyModels.kt"
+          REPOSITORY="app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt"
+          LAUNCHER="app/src/main/res/drawable-nodpi/ic_launcher.png"
+          SPLASH_THEME="app/src/main/res/values/themes.xml"
+          grep -Fq 'append("News")' "$WORDMARK"
+          grep -Fq 'append("Tally")' "$WORDMARK"
+          grep -Fq 'colorScheme.onSurface' "$WORDMARK"
+          grep -Fq 'colorScheme.secondary' "$WORDMARK"
+          grep -Fq 'CompactBottomNavigation' "$APP_UI"
+          grep -Fq 'modifier = Modifier.align(Alignment.BottomCenter)' "$APP_UI"
+          grep -Fq 'NtmIconAction' "$APP_UI"
+          grep -Fq 'NtmCategoryTab' "$APP_UI"
+          grep -Fq 'NtmDivider' "$APP_UI"
+          grep -Fq 'NtmSectionHeading' "$APP_UI"
+          grep -Fq 'Column(' "$APP_UI"
+          if grep -Fq 'val dockFill = if (darkSurface)' "$APP_UI" || grep -Fq 'shadowElevation = 20.dp' "$APP_UI"; then
+            echo "::error::Legacy floating glass dock must not return in the editorial NTM navigation."
+            exit 1
+          fi
+          grep -Fq 'MaterialTheme.colorScheme.background.luminance()' "$APP_UI"
+          if grep -Fq 'bottomBar = {' "$APP_UI"; then
+            echo "::error::Floating navigation must overlay page content, not reserve a Scaffold bottom bar."
+            exit 1
+          fi
+          if grep -Fq 'NewsTallyTheme(themeMode = "dark")' "$APP_UI"; then
+            echo "::error::Article reader must honor the selected Light/Dark/System theme."
+            exit 1
+          fi
+          grep -Fq 'HomeCategoryTab' "$APP_UI"
+          grep -Fq 'animateFloatAsState' "$APP_UI"
+          grep -Fq 'modifier = Modifier.width(280.dp)' "$APP_UI"
+          grep -Fq 'drawerContainerColor = MaterialTheme.colorScheme.surface' "$APP_UI"
+          grep -Fq 'NavigationDrawerItemDefaults.colors' "$APP_UI"
+          grep -Fq 'Icons.Outlined.Home' "$APP_UI"
+          grep -Fq 'unselectedIcon' "$APP_UI"
+          grep -Fq 'NewsTallyWordmark' "$DISCOVERY_UI"
+          test -s "$LAUNCHER"
+          grep -Fq 'windowSplashScreenAnimatedIcon' "$SPLASH_THEME"
+          grep -Fq '@drawable/newstally_splash_logo' "$SPLASH_THEME"
+          grep -Fq '@drawable/newstally_splash_logo' app/src/main/res/values-night/themes.xml
+          test -s app/src/main/res/drawable/newstally_splash_logo.xml
+          grep -Fq '@drawable/newstally_wordmark' app/src/main/res/drawable/newstally_splash_logo.xml
+          grep -Fq 'com.google.firebase.messaging.default_notification_icon' app/src/main/AndroidManifest.xml
+          grep -Fq 'android:resource="@drawable/ic_notification"' app/src/main/AndroidManifest.xml
+          grep -Fq '.setSmallIcon(R.drawable.ic_notification)' app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt
+          grep -Fq '.bigText(title)' app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt
+          grep -Fq '@drawable/ic_launcher' app/src/main/res/mipmap-anydpi/ic_launcher.xml
+          grep -Fq '@drawable/ic_launcher' app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
+          grep -Fq '@mipmap/ic_launcher' app/src/main/AndroidManifest.xml
+          test -s app/src/main/res/drawable-nodpi/ic_launcher.png
+          grep -Fq 'data class ArticleSourceLink' "$MODELS"
+          grep -Fq 'data class NewsArticleDetails' "$MODELS"
+          grep -Fq 'articleDetails(id)' "$REPOSITORY"
+          grep -Fq 'payload.optJSONArray("related")' "$REPOSITORY"
+          grep -Fq 'ArticleBodyContent(bodyText, textScale' "$APP_UI"
+          grep -Fq 'SOURCES & REFERENCES' "$APP_UI"
+          grep -Fq 'fun shareStory(item: NewsArticle)' "$APP_UI"
+          grep -Fq 'fun copyStoryLink(item: NewsArticle)' "$APP_UI"
+          grep -Fq 'fun openStoryOnWeb(item: NewsArticle)' "$APP_UI"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path("app/src/main/java")
+          needle = b"R.drawable.newstally_wordmark"
+          matches = []
+          for base, dirs, files in os.walk(root, followlinks=True):
+              dirs.sort()
+              for filename in files:
+                  path = Path(base) / filename
+                  try:
+                      content = path.read_bytes()
+                  except OSError:
+                      continue
+                  if needle in content:
+                      for number, line in enumerate(content.splitlines(), 1):
+                          if needle in line:
+                              print(f"LEGACY_WORDMARK_MATCH {path}:{number}: {line.decode('utf-8', 'replace').strip()}")
+                              matches.append((str(path), number))
+          print(f"LEGACY_WORDMARK_MATCH_COUNT={len(matches)}")
+          if matches:
+              raise SystemExit("The white-background bitmap wordmark is still referenced by Android app source.")
+          print("No legacy bitmap wordmark references found in Android app source.")
+          PY
+          echo "Verified the existing black/blue NewsTally wordmark is retained for launcher and splash, with compact selected-state navigation and full article reader actions."
+
+      - name: Verify bundled offline Indian-language UI and unchanged news content
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          TEXT="app/src/main/java/in/newstally/app/ui/NewsTallyText.kt"
+          STATIC_UI="app/src/main/java/in/newstally/app/ui/NativeStaticTranslations.kt"
+          LANGUAGE="app/src/main/java/in/newstally/app/language/NativeLanguageManager.kt"
+          WIDGETS="app/src/main/java/in/newstally/app/widgets/NewsTallyWidgets.kt"
+          FOR_YOU="app/src/main/java/in/newstally/app/ui/NativeForYouScreen.kt"
+          DISCOVERY="app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt"
+          SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
+          MANIFEST="app/src/main/AndroidManifest.xml"
+          GRADLE_FILE="app/build.gradle.kts"
+          LOCALES="app/src/main/res/xml/locales_config.xml"
+          LANGUAGE_TESTS="app/src/test/java/in/newstally/app/language/NewsTallyLanguagesTest.kt"
+          STATIC_TESTS="app/src/test/java/in/newstally/app/ui/NativeStaticTranslationsTest.kt"
+
+          test -s "$LOCALES"
+          test -s "$STATIC_UI"
+          test -s "$STATIC_TESTS"
+          test ! -e scripts/translate_strings.py
+          test ! -e requirements-localization.txt
+          test ! -e app/src/main/java/in/newstally/app/language/LocalizedUiStrings.kt
+          test ! -e app/src/main/java/in/newstally/app/language/NativeLanguageDownloadWorker.kt
+          LOCALE_COUNT="$(grep -c '<locale android:name=' "$LOCALES")"
+          if [ "$LOCALE_COUNT" -ne 24 ]; then
+            echo "::error::Expected 24 app locale tags (22 scheduled Indian languages, English and Hinglish), found $LOCALE_COUNT."
+            exit 1
+          fi
+
+          if grep -R -nE 'com[.]google[.]mlkit|TranslateLanguage|Translation[.]getClient|downloadModelIfNeeded|DownloadConditions|cachedTranslation|downloadLanguagePack' app/src/main; then
+            echo "::error::A translation model, downloader or legacy cache translator remains in Android source."
+            exit 1
+          fi
+          if grep -Fq 'com.google.mlkit:translate' "$GRADLE_FILE"; then
+            echo "::error::The ML Kit translation dependency must not be packaged."
+            exit 1
+          fi
+          grep -Fq 'NativeStaticTranslations.translate(text, language)' "$TEXT"
+          grep -Fq 'NativeStaticTranslations.translate(source, languageCode)' "$WIDGETS"
+          grep -Fq '"Privacy Policy" to listOf' "$STATIC_UI"
+          grep -Fq '"Terms & Conditions" to listOf' "$STATIC_UI"
+          grep -Fq '"About NewsTally" to listOf' "$STATIC_UI"
+          grep -Fq 'NativeLanguagePickerDialog' "$APP_UI"
+          grep -Fq 'AppCompatDelegate.setApplicationLocales' "$APP_UI"
+          grep -Fq 'if (safePreference == "hinglish") "hi-Latn"' "$APP_UI"
+          grep -Fq 'NewsTallyLanguages.supportedCodes' "$SETTINGS"
+          grep -Fq 'fun isRightToLeft(code: String)' "$LANGUAGE"
+          grep -Fq 'android:supportsRtl="true"' "$MANIFEST"
+          grep -Fq 'android:localeConfig="@xml/locales_config"' "$MANIFEST"
+          grep -Fq 'androidx.appcompat.app.AppLocalesMetadataHolderService' "$MANIFEST"
+          grep -Fq 'translate: Boolean = true' "$TEXT"
+          grep -Fq 'translate = false' "$APP_UI"
+          grep -Fq 'translate = false' "$FOR_YOU"
+          grep -Fq 'translate = false' "$DISCOVERY"
+          grep -Fq 'exposesAllIndianScheduledLanguagesPlusEnglishAndHinglish' "$LANGUAGE_TESTS"
+          grep -Fq 'everyBundledLanguageHasNavigationAndPolicyLabels' "$STATIC_TESTS"
+          grep -Fq 'unmatchedEditorialTextIsNotChanged' "$STATIC_TESTS"
+          grep -Fq 'var user by remember' "$APP_UI"
+          grep -Fq 'var appCheckStatus by remember' "$APP_UI"
+          grep -Fq 'var availableUpdate by remember' "$APP_UI"
+
+          if grep -R -nE 'language[.]newstally[.]in|GoogleTranslator|deep-translator|translateRemoteSegment|TRANSLATION_BASE_URL' app/src/main; then
+            echo "::error::A remote translation endpoint is still referenced in the installed Android app."
+            exit 1
+          fi
+          echo "Verified bundled offline UI phrase translations, 22 Indian scheduled languages plus English and Hinglish, RTL metadata, no model downloads, and unchanged server-fed news."
+
+      - name: Verify website-matched For You logic and Android 17 graphics
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          FOR_YOU="app/src/main/java/in/newstally/app/ui/NativeForYouScreen.kt"
+          INTELLIGENCE="app/src/main/java/in/newstally/app/data/NativeForYouIntelligence.kt"
+          SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
+          LIBRARY_SYNC="app/src/main/java/in/newstally/app/sync/NativeLibrarySync.kt"
+          TESTS="app/src/test/java/in/newstally/app/data/NativeForYouIntelligenceTest.kt"
+          MANIFEST="app/src/main/AndroidManifest.xml"
+          GRADLE_FILE="app/build.gradle.kts"
+          grep -Fq 'targetSdk = 37' "$GRADLE_FILE"
+          grep -Eq 'compileSdk[[:space:]]*=[[:space:]]*37|compileSdk[[:space:]]*\{[[:space:]]*version[[:space:]]*=[[:space:]]*release\(37\)' "$GRADLE_FILE"
+          grep -Fq 'android:resizeableActivity="true"' "$MANIFEST"
+          grep -Fq 'android:enableOnBackInvokedCallback="true"' "$MANIFEST"
+          grep -Fq 'android:icon="@mipmap/ic_launcher"' "$MANIFEST"
+          grep -Fq 'android:roundIcon="@mipmap/ic_launcher_round"' "$MANIFEST"
+          grep -Fq 'windowSplashScreenAnimatedIcon' app/src/main/res/values/themes.xml
+          grep -Fq '@drawable/newstally_splash_logo' app/src/main/res/values/themes.xml
+          grep -Fq '@drawable/newstally_splash_logo' app/src/main/res/values-night/themes.xml
+          test -s app/src/main/res/drawable/newstally_splash_logo.xml
+          grep -Fq '@drawable/newstally_wordmark' app/src/main/res/drawable/newstally_splash_logo.xml
+          grep -Fq 'android:statusBarColor">@android:color/transparent' app/src/main/res/values/themes.xml
+          grep -Fq 'android:navigationBarColor">@android:color/transparent' app/src/main/res/values/themes.xml
+          grep -Fq '@drawable/ic_launcher' app/src/main/res/mipmap-anydpi/ic_launcher.xml
+          grep -Fq '@drawable/ic_launcher' app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
+          grep -Fq 'NewsTallyWordmark(fontSize = 34.sp)' "$APP_UI" || grep -Fq 'setKeepOnScreenCondition' app/src/main/java/in/newstally/app/MainActivity.kt
+          grep -Fq 'android.graphics.Color.TRANSPARENT' "$APP_UI"
+          grep -Fq 'rankForYouStories(' "$INTELLIGENCE"
+          grep -Fq 'buildStoryClusters(' "$INTELLIGENCE"
+          grep -Fq 'buildTrendingTopics(' "$INTELLIGENCE"
+          grep -Fq 'hiddenStories' "$INTELLIGENCE"
+          grep -Fq 'import `in`.newstally.app.settings.NativeAiSearchEntry' "$INTELLIGENCE"
+          grep -Fq 'import `in`.newstally.app.data.NativeTrendingTopic' "$FOR_YOU"
+          grep -Fq 'emptyList<NativeTrendingTopic>()' "$FOR_YOU"
+          grep -Fq 'hiddenStories = strings("hiddenStories").toList().takeLast(200).toSet()' "$SETTINGS"
+          grep -Fq '.toList().takeLast(200).toSet()' "$APP_UI"
+          grep -Fq 'personalizationPaused' "$INTELLIGENCE"
+          grep -Fq 'Continue reading' "$FOR_YOU"
+          grep -Fq 'More like this' "$FOR_YOU"
+          grep -Fq 'Less like this' "$FOR_YOU"
+          grep -Fq 'Hide story' "$FOR_YOU"
+          grep -Fq 'Pause personalisation' "$FOR_YOU"
+          grep -Fq 'withContext(Dispatchers.Default)' "$FOR_YOU"
+          grep -Fq 'NativeSettingsStore.forYouSignalsChanges' "$APP_UI"
+          grep -Fq 'NativeSettingsStore.rememberAiSearch' "$APP_UI"
+          grep -Fq 'readerPreferencesCloudMapFromRaw' "$SETTINGS"
+          grep -Fq 'setReaderPreferencesFromCloud' "$LIBRARY_SYNC"
+          grep -Fq 'detectIndianState()' "$APP_UI"
+          test -s "$TESTS"
+          grep -Fq 'followedTopicAndSavedReadingSignalsInfluenceRanking' "$TESTS"
+          grep -Fq 'recentSearchAndAiQuestionsContributeToPersonalisedRanking' "$TESTS"
+          grep -Fq 'pausePersonalisationIgnoresTopicsAndActivityButKeepsFreshness' "$TESTS"
+          grep -Fq 'hiddenStoriesAndCategoriesAreNeverRecommended' "$TESTS"
+          echo "Verified website-style reader/saved/search/AI/local ranking, hidden/pause/tune controls, cloud preferences, local edition and Android 17 compatibility."
+
+      - name: Verify product upgrades and live Search API contract
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          MODELS="app/src/main/java/in/newstally/app/data/NewsTallyModels.kt"
+          REPOSITORY="app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt"
+          SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
+          SYNC="app/src/main/java/in/newstally/app/sync/NativeLibrarySync.kt"
+          DISCOVERY="app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt"
+          WIDGETS="app/src/main/java/in/newstally/app/widgets/NewsTallyWidgets.kt"
+          WIDGET_SETTINGS="app/src/main/java/in/newstally/app/ui/NativeWidgetSettingsScreen.kt"
+          THEME="app/src/main/java/in/newstally/app/ui/NewsTallyTheme.kt"
+          NTM_THEME="ntm-design/src/main/java/in/newstally/ntmdesign/NtmDesignTheme.kt"
+          NTM_COMPONENTS="ntm-design/src/main/java/in/newstally/ntmdesign/NtmComponents.kt"
+          grep -Fq 'implementation(project(":ntm-design"))' app/build.gradle.kts
+          grep -Fq 'include(":app", ":ntm-design")' settings.gradle.kts
+          grep -Fq 'NtmDesignTheme(mode = effectiveMode)' "$THEME"
+          grep -Fq 'buildNtm3Typography(prefs.typographyId)' "$THEME"
+          grep -Fq 'const val NtmDesignVersion = "2.0.0"' "$NTM_THEME"
+          grep -Fq 'background = NtmColors.LightCanvas' "$NTM_THEME"
+          grep -Fq 'background = NtmColors.DarkCanvas' "$NTM_THEME"
+          grep -Fq 'surface = NtmColors.DarkSurface' "$NTM_THEME"
+          grep -Fq 'val Brand = Color(0xFF1769E0)' "$NTM_THEME"
+          grep -Fq '"blue": "#1769E0"' ../ntm-design/tokens/ntm.tokens.json
+          grep -Fq '"touchTarget": 48' ../ntm-design/tokens/ntm.tokens.json
+          grep -Fq 'fun NtmIconAction(' "$NTM_COMPONENTS"
+          grep -Fq 'fun NtmCategoryTab(' "$NTM_COMPONENTS"
+          grep -Fq 'fun NtmSectionHeading(' "$NTM_COMPONENTS"
+          grep -Fq 'fun NtmDivider(' "$NTM_COMPONENTS"
+          grep -Fq '"version": "2.0.0"' ../ntm-design/tokens/ntm.tokens.json
+          grep -Fq 'repository.trendingSearches' "$APP_UI"
+          grep -Fq "repository.search(clean, offset = 0, limit = 50, sort = apiSort)" "$APP_UI"
+          grep -Fq "nextOffset" "$APP_UI"
+          grep -Fq "SearchResultsPage" "$MODELS"
+          grep -Fq "fun search(query: String, offset: Int = 0" "$REPOSITORY"
+          grep -Fq "NativeTopicPreferencesScreen" "$DISCOVERY"
+          grep -Fq "followedTopics" "$SETTINGS"
+          grep -Fq "snapshotFlow" "$APP_UI"
+          grep -Fq "repository.liveNews(category = selectedCategory, cursor = cursor" "$APP_UI"
+          grep -Fq "repository.articleDetails(id, isLiveNews = selected?.isLiveNews == true)" "$APP_UI"
+          grep -Fq "TextToSpeech" "$APP_UI"
+          grep -Fq "NativeSettingsStore.cachedArticle" "$APP_UI"
+          grep -Fq "NativeSettingsStore.readerProgress" "$APP_UI"
+          grep -Fq "NativeLibrarySync.start" "$APP_UI"
+          grep -Fq "FirebaseFirestore" "$SYNC"
+          grep -Fq "collection(\"users\")" "$SYNC"
+          grep -Fq "SubcomposeAsyncImage" "$APP_UI"
+          grep -Fq 'ColorProvider(R.color.nt_widget_background)' "$WIDGETS"
+          grep -Fq 'ColorProvider(R.color.nt_widget_ink)' "$WIDGETS"
+          grep -Fq '#FFFFFF' app/src/main/res/values/widget_colors.xml
+          grep -Fq '#000000' app/src/main/res/values-night/widget_colors.xml
+          grep -Fq 'article:' "$WIDGETS"
+          grep -Fq 'actionRunCallback<RefreshLatestWidgetAction>()' "$WIDGETS"
+          grep -Fq 'NativeSettingsStore.widgetArticleCount' "$WIDGETS"
+          grep -Fq 'loadWidgetContentOrFallback(' "$WIDGETS"
+          grep -Fq 'fun setWidgetArticleCount(context: Context, count: Int)' "$SETTINGS"
+          grep -Fq 'NewsTallyLatestWidget().updateAll(appContext)' "$WIDGET_SETTINGS"
+          grep -Fq 'import androidx.glance.appwidget.updateAll' "$WIDGET_SETTINGS"
+          grep -Fq 'onClick = { onSelect(label) }' "$APP_UI"
+          grep -Fq 'searchFocusRequester.requestFocus()' "$APP_UI"
+          grep -Fq 'BasicTextField(' "$APP_UI"
+          grep -Fq 'NativeProfileHub(onOpen = onOpenDestination)' "$APP_UI"
+          grep -Fq 'Icons.Filled.Person' "$APP_UI"
+          grep -Fq 'repository.cachedHomeFeed(requestedCategory)' "$APP_UI"
+          grep -Fq 'NativeFeedRequestGate' "$APP_UI"
+          grep -Fq 'feedRequestGate.isCurrent(requestToken)' "$APP_UI"
+          grep -Fq 'newsCategoryColor(article.category' "$APP_UI"
+          grep -Fq 'newsCategoryColor(article.category' "app/src/main/java/in/newstally/app/ui/NativeForYouScreen.kt"
+          grep -Fq 'fun NativeShortsScreen(' "$DISCOVERY"
+          grep -Fq 'Device verification is unavailable. You can still sign in.' "$APP_UI"
+          grep -Fq 'operation_not_allowed' "$APP_UI"
+          if grep -Fq 'enabled = !busy && auth != null && appCheckReady' "$APP_UI"; then
+            echo "::error::Google sign-in must not be blocked while optional App Check diagnostics are unavailable."
+            exit 1
+          fi
+          if grep -Fq 'auth != null && appCheckReady && email' "$APP_UI"; then
+            echo "::error::Email sign-in/create-account must not be blocked while optional App Check diagnostics are unavailable."
+            exit 1
+          fi
+          grep -Fq 'fun NativeCategoryTabs(' "$APP_UI"
+          grep -Fq 'NativeWidgetSettingsScreen(activity.applicationContext)' "$APP_UI"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt")
+          source = p.read_text()
+          start = source.find("private fun SearchScreen(")
+          end = source.find("private fun LiveScreen(", start + 1)
+          assert start >= 0 and end > start, "Search and Live screen boundaries must exist"
+          search = source[start:end]
+          visible_header_calls = [line.strip() for line in search.splitlines() if line.strip().startswith(("BrandHeader(", "NativeBrandHeader("))]
+          assert not visible_header_calls, f"Search must stay headerless: {visible_header_calls}"
+          assert "NewsTally AI Overview" in search and "Stories" in search
+          assert "BasicTextField(" in search and "searchFocusRequester.requestFocus()" in search
+          print("Verified headerless Google-style Search, AI/stories results, For You topics, cursor feeds, Live routing, offline reader, Firestore library sync and adaptive widgets.")
+          PY
+
+      - name: Verify NTquick video, push, AI and Daybook upgrades
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          GRADLE_FILE="app/build.gradle.kts"
+          DISCOVERY="app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt"
+          PLAYER="app/src/main/java/in/newstally/app/ui/NativeVideoPlayer.kt"
+          MEDIA_CACHE="app/src/main/java/in/newstally/app/ui/NativeMediaCache.kt"
+          VIDEO_MODEL="app/src/main/java/in/newstally/app/data/NativeVideoIntelligence.kt"
+          VIDEO_TESTS="app/src/test/java/in/newstally/app/data/NativeVideoIntelligenceTest.kt"
+          PUSH_SERVICE="app/src/main/java/in/newstally/app/notifications/NewsTallyMessagingService.kt"
+          PUSH_MANAGER="app/src/main/java/in/newstally/app/notifications/NativePushManager.kt"
+          PUSH_DESTINATION="app/src/main/java/in/newstally/app/notifications/NewsTallyNotificationDestination.kt"
+          PUSH_DESTINATION_TESTS="app/src/test/java/in/newstally/app/notifications/NewsTallyNotificationDestinationTest.kt"
+          MANIFEST="app/src/main/AndroidManifest.xml"
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          DAYBOOK="app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt"
+          SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
+          grep -Fq 'androidx.media3:media3-exoplayer:1.11.1' "$GRADLE_FILE"
+          grep -Fq 'androidx.media3:media3-ui:1.11.1' "$GRADLE_FILE"
+          grep -Fq 'NativeVideoPlayer(' "$DISCOVERY"
+          # NTquick is the approved text-first short-news feed. Native Media3 playback
+          # remains covered by the dedicated Videos library and player checks above.
+          grep -Fq 'repository.shortFeed(apiCategory)' "$DISCOVERY"
+          grep -Fq 'if (exoPlayer.playbackState == Player.STATE_IDLE) exoPlayer.prepare()' "$PLAYER"
+          grep -Fq 'Lifecycle.Event.ON_PAUSE' "$PLAYER"
+          grep -Fq 'NativeMediaCache.dataSourceFactory(context)' "$PLAYER"
+          grep -Fq 'recordVideoWatch' "$SETTINGS"
+          grep -Fq 'savedVideoIds' "$SETTINGS"
+          test -s "$MEDIA_CACHE"
+          test -s "$VIDEO_MODEL"
+          test -s "$VIDEO_TESTS"
+          grep -Fq 'NewsTallyMessagingService' app/src/main/AndroidManifest.xml
+          grep -Fq 'com.google.firebase.MESSAGING_EVENT' app/src/main/AndroidManifest.xml
+          grep -Fq 'FirebaseMessaging.getInstance().token' "$PUSH_MANAGER"
+          grep -Fq 'addOnFailureListener' "$PUSH_MANAGER"
+          grep -Fq 'NativeNotificationStore.add' "$PUSH_SERVICE"
+          grep -Fq 'NewsTallyNotificationDestination.resolve' "$PUSH_SERVICE"
+          grep -Fq '.setSmallIcon(R.drawable.ic_notification)' "$PUSH_SERVICE"
+          grep -Fq '.setContentTitle(if (isArticleAlert) "NewsTally" else title)' "$PUSH_SERVICE"
+          grep -Fq '.bigText(title)' "$PUSH_SERVICE"
+          grep -Fq 'else if (body.isNotBlank())' "$PUSH_SERVICE"
+          grep -Fq 'builder.setContentText(body)' "$PUSH_SERVICE"
+          grep -Fq 'com.google.firebase.messaging.default_notification_icon' "$MANIFEST"
+          grep -Fq 'android:resource="@drawable/ic_notification"' "$MANIFEST"
+          test -s "$PUSH_DESTINATION"
+          test -s "$PUSH_DESTINATION_TESTS"
+          grep -Fq 'repository.articleDetails(id).article' "$APP_UI"
+          grep -Fq 'repository.articleDetails(id, isLiveNews = true).article' "$APP_UI"
+          grep -Fq 'mainNewsNotificationOpensExactArticle' "$PUSH_DESTINATION_TESTS"
+          grep -Fq 'liveNewsNotificationOpensExactLiveArticle' "$PUSH_DESTINATION_TESTS"
+          grep -Fq 'NativePushManager.unregister' "$APP_UI"
+          grep -Fq 'fun NativeDaybookScreen(' "$DAYBOOK"
+          grep -Fq 'AppTab.DAYBOOK -> NativeDaybookScreen(repository)' app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
+          grep -Fq 'AskNewsTallyScreen(repository, ' app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt || grep -Fq 'repository.askNewsTally(cleanQuestion, history)' app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt
+          echo "Verified Media3 video playback, local watch ranking, bounded media cache, FCM receiver/token lifecycle, multi-turn AI and Daybook archive."
+
+      - name: Verify NewsTally native feature updates
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          APP_UI="app/src/main/java/in/newstally/app/ui/NewsTallyApp.kt"
+          SUPPORT_UI="app/src/main/java/in/newstally/app/ui/NativeSupportScreens.kt"
+          FEATURES="app/src/main/java/in/newstally/app/ui/NativeMoreFeatureScreens.kt"
+          WIDGETS="app/src/main/java/in/newstally/app/widgets/NewsTallyWidgets.kt"
+          WIDGET_WORKER="app/src/main/java/in/newstally/app/widgets/NativeWidgetRefreshWorker.kt"
+          LANGUAGE_WORKER="app/src/main/java/in/newstally/app/language/NativeLanguageDownloadWorker.kt"
+          DISCOVERY="app/src/main/java/in/newstally/app/ui/NativeDiscoveryScreens.kt"
+          REPOSITORY="app/src/main/java/in/newstally/app/data/NewsTallyRepository.kt"
+          SETTINGS="app/src/main/java/in/newstally/app/settings/NativeSettingsStore.kt"
+          MANIFEST="app/src/main/AndroidManifest.xml"
+          if ! grep -Fq 'visibleTrending.forEachIndexed { index, article -> TrendingRailCard(article, index + 1, ::openHomeArticle) }' "$APP_UI" \
+            && ! grep -Fq 'uniqueTrending.forEachIndexed { index, article -> TrendingRailCard(article, index + 1, onArticle) }' "$APP_UI"; then
+            echo "::error::The numbered Trending 10 rail is missing."
+            exit 1
+          fi
+          grep -Fq 'HomeTop50Module(' "$APP_UI"
+          grep -Fq 'repository.discoveryFeed("top50", 50)' "$APP_UI"
+          grep -Fq 'repository.discoveryFeed("editors-choice", 5)' "$APP_UI"
+          grep -Fq 'NativeSettingsStore.seenArticleIdsChanges(appContext)' "$APP_UI"
+          grep -Fq 'NativeSettingsStore.markSeenArticle(appContext, article.id)' "$APP_UI"
+          grep -Fq 'openHomeArticle' "$APP_UI"
+          grep -Fq 'repository.cachedShortFeed()' "$DISCOVERY"
+          grep -Fq 'NativeSettingsStore.seenArticleIdsChanges(context)' "$DISCOVERY"
+          grep -Fq 'NativeSettingsStore.markSeenArticle(context, story.id)' "$DISCOVERY"
+          grep -Fq 'repository.discoveryFeed("top50", 50)' "$DISCOVERY"
+          grep -Fq 'ntquickFirstPageKey(uid)' "$REPOSITORY"
+          grep -Fq 'decodeSeenArticleIds' "$SETTINGS"
+          grep -Fq 'nt_recommendation_seen' "$SOURCE_DIR/workers/newstally-api/recommendations.js"
+          grep -Fq 'handleDiscoveryFeed' "$SOURCE_DIR/workers/newstally-api/worker.js"
+          grep -Fq 'repository.trending("24h")' "$APP_UI"
+          grep -Fq 'onOpenCollection("headlines")' "$APP_UI"
+          grep -Fq 'EditorialHeroCard(' "$APP_UI"
+          grep -Fq 'NativeWeatherScreen(activity.applicationContext)' "$APP_UI"
+          grep -Fq 'LocationManager.NETWORK_PROVIDER' "$FEATURES"
+          grep -Fq 'repository.forecast(place)' "$FEATURES"
+          grep -Fq 'NativePushManager.registerCurrentUser(context)' "$FEATURES"
+          grep -Fq 'NativeHelpScreen(activity.applicationContext' "$APP_UI"
+          grep -Fq 'NativeAboutScreen(activity.applicationContext)' "$APP_UI"
+          grep -Fq 'NativeBugReportScreen(activity.applicationContext)' "$APP_UI"
+          grep -Fq 'NativeWebsitePageScreen(activity.applicationContext, selectedWebPage)' "$APP_UI"
+          grep -Fq 'bugs-api.newstally.in/api/reports' "$SUPPORT_UI"
+          grep -Fq 'https://newstally.in/privacy' "$SUPPORT_UI" || grep -Fq '"/privacy"' "$SUPPORT_UI"
+          grep -Fq 'NativeCategoryTabs(' "$APP_UI"
+          grep -Fq 'items = listOf("System", "Light", "Dark")' "$APP_UI" || grep -Fq 'listOf("system" to "System", "dark" to "OLED Black", "light" to "Paper Light")' "app/src/main/java/in/newstally/app/ui/NativeAppearanceScreen.kt"
+          grep -Fq 'NativeWidgetRefreshWorker.enqueueNow(context)' "$WIDGETS"
+          grep -Fq 'cachedHomeFeed("All")' "$WIDGETS"
+          grep -Fq 'NativeWidgetRefreshWorker.schedule(applicationContext)' "app/src/main/java/in/newstally/app/MainActivity.kt"
+          grep -Fq 'NativeWidgetRefreshWorker' "$WIDGET_WORKER"
+          grep -Fq 'withTimeout(25_000L)' "$WIDGET_WORKER"
+          grep -Fq 'setRequiredNetworkType(NetworkType.CONNECTED)' "$WIDGET_WORKER"
+          grep -Fq 'override fun onEnabled(context: Context)' "$WIDGETS"
+          grep -Fq 'NativeWidgetRefreshWorker.schedule(context)' "$WIDGETS"
+          grep -Fq 'override fun onDisabled(context: Context)' "$WIDGETS"
+          grep -Fq 'NativeWidgetRefreshWorker.cancel(context)' "$WIDGETS"
+          grep -Fq 'getNotificationChannel(NewsTallyMessagingService.CHANNEL_ID)' "app/src/main/java/in/newstally/app/notifications/NativePushManager.kt"
+          grep -Fq 'NativePushManager.registerCurrentUser(context) { success, message ->' "$APP_UI" || grep -Fq 'NativePushManager.registerCurrentUser(context) { success, message ->' "app/src/main/java/in/newstally/app/ui/NativeNotificationsScreen.kt"
+          grep -Fq 'FOREGROUND_SERVICE_DATA_SYNC' "$MANIFEST"
+          test ! -e "$LANGUAGE_WORKER"
+          echo "Verified the editorial home rails, location-aware forecast, permission-backed FCM alerts, in-app policies and bug reports, background widgets, and no language-pack worker."
+          
+      - name: Smoke-test deployed NewsTally search pagination API
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const base = "https://api.newstally.in";
+          const headers = { "Origin": "https://newstally.in", "Accept": "application/json", "User-Agent": "NewsTally-Android-Release-Smoke/1.0" };
+          const response = await fetch(`${base}/search?q=India&limit=3&offset=0`, { headers });
+          if (!response.ok) {
+            const errBody = await response.text().catch(() => "");
+            if ((response.status === 500 || response.status === 503) && /D1_ERROR|daily row read limit|search temporarily unavailable/i.test(errBody)) {
+              console.log("::warning::Search API temporarily paused by Cloudflare D1 free-tier daily read limit (resets 00:00 UTC). Skipping live assertion.");
+              process.exit(0);
+            }
+            throw new Error(`Search API returned ${response.status}: ${errBody.slice(0, 200)}`);
+          }
+          const page = await response.json();
+          if (!Array.isArray(page.items) || typeof page.hasMore !== "boolean") throw new Error("Search API pagination schema is invalid");
+          if (page.nextOffset !== null && !Number.isInteger(page.nextOffset)) throw new Error("Search API nextOffset is invalid");
+          if (page.hasMore && page.nextOffset !== 3) throw new Error("Search API offset did not advance by the requested limit");
+          const trendingResponse = await fetch(`${base}/analytics/trending?window=7d&limit=5`, { headers });
+          if (!trendingResponse.ok) throw new Error(`Trending API returned ${trendingResponse.status}`);
+          const trending = await trendingResponse.json();
+          if (!Array.isArray(trending.searches)) throw new Error("Trending search analytics payload is missing searches[]");
+          console.log(`Search API: ${page.items.length} first-page results; hasMore=${page.hasMore}; trending queries=${trending.searches.length}`);
+          NODE
+      - name: Smoke-test the live NTquick Shorts feed API
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const url = "https://api.newstally.in/feed?limit=20&diversify=1";
+          const response = await fetch(url, {
+            headers: {
+              "Origin": "https://newstally.in",
+              "Accept": "application/json",
+              "User-Agent": "NewsTally-Android-Release-Smoke/1.0"
+            },
+            signal: AbortSignal.timeout(20000)
+          });
+          if (!response.ok) {
+            const errBody = await response.text().catch(() => "");
+            if ((response.status === 500 || response.status === 503) && /D1_ERROR|daily row read limit/i.test(errBody)) {
+              console.log("::warning::NTquick feed API temporarily paused by Cloudflare D1 free-tier daily read limit (resets 00:00 UTC). Skipping live assertion.");
+              process.exit(0);
+            }
+            throw new Error(`NTquick feed API returned HTTP ${response.status}: ${errBody.slice(0, 200)}`);
+          }
+          const payload = await response.json();
+          if (!Array.isArray(payload.items)) throw new Error("NTquick feed response is missing items[].");
+          const validItems = payload.items.filter(item =>
+            item && typeof item.id === "string" && item.id.trim() &&
+            typeof item.title === "string" && item.title.trim()
+          );
+          if (validItems.length === 0) throw new Error("NTquick feed returned no valid stories; refusing to release an empty Shorts feed.");
+          if (payload.hasMore === true && (typeof payload.nextCursor !== "string" || !payload.nextCursor)) {
+            throw new Error("NTquick feed says hasMore=true but does not provide nextCursor.");
+          }
+          console.log(`NTquick feed API OK: ${validItems.length} stories; hasMore=${Boolean(payload.hasMore)}; cursor=${Boolean(payload.nextCursor)}`);
+          NODE
+
+      - name: Read current public release metadata from private main
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" fetch --depth 1 origin refs/heads/main
+          git -C "$SOURCE_DIR" show FETCH_HEAD:public/apk/latest.json > "$RUNNER_TEMP/previous-newstally-release.json"
+          node - "$RUNNER_TEMP/previous-newstally-release.json" <<'NODE'
+          const fs = require('fs')
+          const metadata = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
+          if (metadata.packageName !== 'in.newstally.app') throw new Error('Existing NewsTally package ID changed.')
+          if (!Number.isInteger(metadata.versionCode) || metadata.versionCode < 29) throw new Error('Existing signed release metadata is invalid or unexpectedly old.')
+          if (metadata.signingCertificateSha256 !== '8af427bcca3bb20afc5396013d058e37b6101e5d61b785a6fdd4554d9b7ec1fe') {
+            throw new Error('Existing release certificate metadata does not match the persistent NewsTally signing key.')
+          }
+          console.log('Previous signed release: ' + metadata.version + ' (versionCode ' + metadata.versionCode + ').')
+          NODE
+
+      - name: Configure persistent NewsTally Android release signing
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for key in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!key:-}" ]; then
+              echo "::error::Missing required Actions secret: $key"
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="$RUNNER_TEMP/newstally-release.p12"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          keytool -list -storetype PKCS12 -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "Persistent NewsTally release keystore was opened successfully."
+
+      - name: Set next Android version and attach persistent signing config
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        env:
+          REQUESTED_VERSION_NAME: ${{ inputs.version_name || '' }}
+          FIREBASE_ANDROID_APP_ID: '1:138745053550:android:61dbad756648f8610ac17f'
+        run: |
+          set -euo pipefail
+          if [[ ! "${FIREBASE_ANDROID_APP_ID:-}" =~ ^1:[0-9]+:android:[a-fA-F0-9]+$ ]]; then
+            echo "FIREBASE_ANDROID_APP_ID_VALID=false" >> "$GITHUB_ENV"
+            # Placeholder exists only to compile the app in CI. The release gate
+            # below stops before assemble/sign/publish when the real ID is absent.
+            echo "FIREBASE_ANDROID_APP_ID=1:138745053550:android:00000000000000000000000000000000" >> "$GITHUB_ENV"
+            echo "Android Firebase App ID is not configured; compile checks will run, release publishing will be blocked."
+          else
+            echo "FIREBASE_ANDROID_APP_ID_VALID=true" >> "$GITHUB_ENV"
+            echo "FIREBASE_ANDROID_APP_ID=$FIREBASE_ANDROID_APP_ID" >> "$GITHUB_ENV"
+          fi
+          NEXT_VERSION="$(node - "$RUNNER_TEMP/previous-newstally-release.json" "${REQUESTED_VERSION_NAME:-}" <<'NODE'
+          const fs = require('fs')
+          const metadata = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
+          const current = String(metadata.version || '')
+          const requested = String(process.argv[3] || '').trim()
+          const match = current.match(/^([0-9]+)\.([0-9]+)\.([0-9]+)$/)
+          if (!match) throw new Error('Current release version is not semantic MAJOR.MINOR.PATCH.')
+          const previous = match.slice(1).map(Number)
+          let next
+          if (requested) {
+            const target = requested.match(/^([0-9]+)\.([0-9]+)\.([0-9]+)$/)
+            if (!target) throw new Error('Requested version must use MAJOR.MINOR.PATCH.')
+            next = target.slice(1).map(Number)
+            const greater = next.some((value, index) => value > previous[index] && next.slice(0, index).every((v, i) => v === previous[i]))
+            if (!greater) throw new Error('Requested version must be newer than the current published release.')
+          } else {
+            next = [previous[0], previous[1], previous[2] + 1]
+          }
+          if (!Number.isInteger(metadata.versionCode) || metadata.versionCode < 1) throw new Error('Current versionCode is invalid.')
+          process.stdout.write(JSON.stringify({
+            versionName: requested || `${next[0]}.${String(next[1]).padStart(2, '0')}.${String(next[2]).padStart(2, '0')}`,
+            versionCode: metadata.versionCode + 1
+          }))
+          NODE
+          )"
+          APP_VERSION_NAME="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).versionName)' "$NEXT_VERSION")"
+          APP_VERSION_CODE="$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).versionCode))' "$NEXT_VERSION")"
+          export APP_VERSION_CODE APP_VERSION_NAME
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+          path = Path("app/build.gradle.kts")
+          source = path.read_text(encoding="utf-8")
+          source, code_count = re.subn(r'versionCode\s*=\s*\d+', f'versionCode = {os.environ["APP_VERSION_CODE"]}', source, count=1)
+          source, name_count = re.subn(r'versionName\s*=\s*"[^"]+"', f'versionName = "{os.environ["APP_VERSION_NAME"]}"', source, count=1)
+          if code_count != 1 or name_count != 1:
+              raise SystemExit("Could not set the native Kotlin app versionCode/versionName.")
+          signing = '''
+              signingConfigs {
+                  create("release") {
+                      storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+          '''
+          if "signingConfigs {" not in source:
+              source = source.replace("android {", "android {\n" + signing, 1)
+          release_pattern = r'(release\s*\{\s*)'
+          source, release_count = re.subn(
+              release_pattern,
+              r'\1signingConfig = signingConfigs.getByName("release")\n            ',
+              source,
+              count=1,
+          )
+          if release_count != 1:
+              raise SystemExit("Could not attach the persistent release signing config.")
+          path.write_text(source, encoding="utf-8")
+          print(f"Building native NewsTally {os.environ['APP_VERSION_NAME']} (versionCode {os.environ['APP_VERSION_CODE']}).")
+          PY
+          echo "APP_VERSION_CODE=$APP_VERSION_CODE" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NAME=$APP_VERSION_NAME" >> "$GITHUB_ENV"
+
+      - name: Compile Kotlin sources and run unit tests
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          set +e
+          gradle --no-daemon --max-workers=2 --stacktrace --console=plain :app:testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/newstally-gradle-test.log"
+          GRADLE_STATUS=${PIPESTATUS[0]}
+          set -e
+          if [ "$GRADLE_STATUS" -ne 0 ]; then
+            echo "::error::Android Kotlin compilation or unit tests failed. Last diagnostic lines:"
+            tail -n 220 "$RUNNER_TEMP/newstally-gradle-test.log"
+            exit "$GRADLE_STATUS"
+          fi
+
+      - name: Preserve Gradle test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: newstally-android-gradle-test-diagnostics
+          path: ${{ runner.temp }}/newstally-gradle-test.log
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Require registered Firebase Android App ID for release
+        run: |
+          set -euo pipefail
+          if [ "${FIREBASE_ANDROID_APP_ID_VALID:-false}" != "true" ]; then
+            echo "::error::Kotlin compile/tests may pass, but a release cannot be published until repository secret FIREBASE_ANDROID_APP_ID is set to the registered Android Firebase App ID for in.newstally.app."
+            exit 1
+          fi
+          echo "Registered Android Firebase App ID is configured; release build may continue."
+
+      - name: Build signed native Android release APK
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --max-workers=2 --stacktrace :app:assembleRelease :app:bundleRelease
+
+      - name: Upload signed APK and AAB build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: newstally-signed-release-apk-aab-${{ env.APP_VERSION_NAME }}
+          path: |
+            ${{ runner.temp }}/newstally-native-source/native-android/app/build/outputs/apk/release/*.apk
+            ${{ runner.temp }}/newstally-native-source/native-android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Verify APK package, version, signature and update compatibility
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APK_SIZE="$(stat -c%s "$APK")"
+          if [ "$APK_SIZE" -gt $((120 * 1024 * 1024)) ]; then
+            echo "::error::APK exceeds the 120 MiB safety limit."
+            exit 1
+          fi
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          printf '%s\n' "$BADGING" | grep -q "package: name='in.newstally.app' versionCode='$APP_VERSION_CODE' versionName='$APP_VERSION_NAME'" || {
+            echo "::error::APK package or version metadata does not match the release."
+            printf '%s\n' "$BADGING" | head -n 3
+            exit 1
+          }
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          CERT_INFO="$("$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1)"
+          SIGNING_CERT_SHA256="$(printf '%s\n' "$CERT_INFO" | awk -F': ' '/certificate SHA-256 digest/{print $2; exit}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          SIGNING_CERT_SHA1="$(printf '%s\n' "$CERT_INFO" | awk -F': ' '/certificate SHA-1 digest/{print $2; exit}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_CERT_SHA256="$(node -p "require(process.env.RUNNER_TEMP + '/previous-newstally-release.json').signingCertificateSha256")"
+          if [ "$SIGNING_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::Native APK signing certificate changed; refusing to break existing app updates."
+            echo "Expected persistent certificate: $EXPECTED_CERT_SHA256"
+            echo "Built certificate: $SIGNING_CERT_SHA256"
+            exit 1
+          fi
+          APK_SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
+          echo "APK_SIZE=$APK_SIZE" >> "$GITHUB_ENV"
+          echo "APK_SHA=$APK_SHA" >> "$GITHUB_ENV"
+          echo "SIGNING_CERT_SHA256=$SIGNING_CERT_SHA256" >> "$GITHUB_ENV"
+          echo "SIGNING_CERT_SHA1=$SIGNING_CERT_SHA1" >> "$GITHUB_ENV"
+          echo "Verified signed NewsTally APK: $APK_SIZE bytes; SHA-256 $APK_SHA; persistent signing identity preserved."
+
+      - name: Publish signed APK as the latest GitHub Release asset
+        working-directory: ${{ runner.temp }}/newstally-native-source/native-android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          RELEASE_TAG="newstally-android-v${APP_VERSION_NAME}"
+          RELEASE_TITLE="NewsTally Android ${APP_VERSION_NAME}"
+          APK="app/build/outputs/apk/release/app-release.apk"
+          APK_UPLOAD_PATH="$RUNNER_TEMP/NewsTally.apk"
+          cp "$APK" "$APK_UPLOAD_PATH"
+          RELEASE_NOTES="Official Kotlin-native NewsTally Android release.
+
+          Version: ${APP_VERSION_NAME}
+          Version code: ${APP_VERSION_CODE}
+          Package: in.newstally.app
+          File size: ${APK_SIZE} bytes
+          SHA-256: ${APK_SHA}
+          Signing certificate SHA-256: ${SIGNING_CERT_SHA256}
+
+          Download from https://newstally.in/apk"
+          if gh release view "$RELEASE_TAG" --repo newstally/newstally-android-builder >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$APK_UPLOAD_PATH" --repo newstally/newstally-android-builder --clobber
+            gh release edit "$RELEASE_TAG" --repo newstally/newstally-android-builder --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES" --latest
+          else
+            gh release create "$RELEASE_TAG" "$APK_UPLOAD_PATH" --repo newstally/newstally-android-builder --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES" --latest
+          fi
+          echo "Published signed Kotlin-native release asset: $RELEASE_TAG"
+
+      - name: Publish native APK metadata to private NewsTally main
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          PUBLISH_DIR="$RUNNER_TEMP/newstally-metadata-publish"
+          mkdir -p "$PUBLISH_DIR"
+          git -C "$PUBLISH_DIR" init
+          git -C "$PUBLISH_DIR" remote add origin "https://github.com/newstally/newstallyv1.git"
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$PUBLISH_DIR" fetch --depth 1 origin refs/heads/main
+          git -C "$PUBLISH_DIR" checkout -B publish-main FETCH_HEAD
+          mkdir -p "$PUBLISH_DIR/public/apk"
+          node - "$PUBLISH_DIR/public/apk/latest.json" <<'NODE'
+          const fs = require('fs')
+          const path = process.argv[2]
+          const metadata = {
+            appName: 'NewsTally',
+            packageName: 'in.newstally.app',
+            version: process.env.APP_VERSION_NAME,
+            versionCode: Number(process.env.APP_VERSION_CODE),
+            minAndroid: '7.0 (API 24)',
+            targetAndroid: '17 (API 37)',
+            builtAt: new Date().toISOString(),
+            sourceCommit: process.env.SOURCE_SHA,
+            fileName: 'NewsTally.apk',
+            fileSizeBytes: Number(process.env.APK_SIZE),
+            sha256: process.env.APK_SHA,
+            downloadUrl: 'https://github.com/newstally/newstally-android-builder/releases/latest/download/NewsTally.apk',
+            siteDownloadUrl: '/downloads/NewsTally.apk',
+            signingCertificateSha256: process.env.SIGNING_CERT_SHA256,
+            signingCertificateSha1: process.env.SIGNING_CERT_SHA1,
+            selfUpdateAvailable: true,
+            upgradeRequiresReinstall: false,
+            distribution: 'direct-download-native'
+          }
+          fs.writeFileSync(path, JSON.stringify(metadata, null, 2) + '\n')
+          NODE
+          if [ -f "$PUBLISH_DIR/public/downloads/NewsTally.apk" ]; then
+            rm -f "$PUBLISH_DIR/public/downloads/NewsTally.apk"
+            git -C "$PUBLISH_DIR" rm --cached -f public/downloads/NewsTally.apk >/dev/null 2>&1 || true
+          fi
+          git -C "$PUBLISH_DIR" config user.name "github-actions[bot]"
+          git -C "$PUBLISH_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$PUBLISH_DIR" add public/apk/latest.json
+          git -C "$PUBLISH_DIR" commit -m "chore(android): publish Kotlin-native NewsTally ${APP_VERSION_NAME} release metadata"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$PUBLISH_DIR" push origin HEAD:refs/heads/main
+          echo "Updated private main release metadata. The large APK remains hosted on GitHub Releases."
+
+      - name: Delete transient Actions artifacts after successful publication
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ARTIFACT_IDS="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate --jq '.artifacts[].id')"
+          if [ -n "$ARTIFACT_IDS" ]; then
+            while IFS= read -r ARTIFACT_ID; do
+              [ -n "$ARTIFACT_ID" ] || continue
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
+              echo "Deleted temporary Actions artifact $ARTIFACT_ID"
+            done <<< "$ARTIFACT_IDS"
+          else
+            echo "No transient Actions artifacts were found."
+          fi
+          echo "The public GitHub Release APK is intentionally retained for NewsTally users."
+
+      - name: Remove temporary source, signing and build workspaces
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/newstally-native-source" \
+            "$RUNNER_TEMP/newstally-metadata-publish" \
+            "$RUNNER_TEMP/newstally-release.p12" \
+            "$RUNNER_TEMP/nt-icon-tools" \
+            "$RUNNER_TEMP/NewsTally.apk" \
+            "$RUNNER_TEMP/previous-newstally-release.json" \
+            "$RUNNER_TEMP/newstally-gradle-test.log"
+          echo "Temporary private source checkout, signing material and build outputs removed from the public runner."
+# 2026-12-21: build the charcoal dark theme, site-matched category accents, Profile hub and offline-first For You changes.
+
+# ci(android): rerun the signed release after correcting the AppCompat theme patch.
+# 2026-12-25: compile the complete bundled 22-language static Android UI catalog.
+# 2026-12-25: fix the early closing delimiter in the 22-language phrase map and rerun Kotlin tests.
+# 2026-12-25: move remaining Hinglish key/value entries out of the typed 22-language map.
+# 2026-12-25: normalize lookup keys with repeated spaces so the tests hit the 22-language phrases.

@@ -1,0 +1,383 @@
+name: Build NewsTally Native Windows App
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".build-windows-trigger"
+      - ".github/workflows/build-windows.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private NewsTally native Windows branch or tag
+        required: true
+        default: feature/native-windows-app-20261228
+        type: string
+      publish_release:
+        description: Publish preview MSIX packages to GitHub Release and update private main metadata
+        required: false
+        default: true
+        type: boolean
+      store_package_name:
+        description: Optional Microsoft Store reserved Identity Name (leave blank for preview build)
+        required: false
+        default: ""
+        type: string
+      store_publisher:
+        description: Optional Microsoft Store reserved Publisher CN=... (leave blank for preview build)
+        required: false
+        default: ""
+        type: string
+      store_publisher_display_name:
+        description: Optional Microsoft Store PublisherDisplayName (leave blank for preview build)
+        required: false
+        default: ""
+        type: string
+      store_display_name:
+        description: Optional Microsoft Store DisplayName (leave blank to keep manifest DisplayName)
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: newstally-native-windows-build
+  cancel-in-progress: true
+
+jobs:
+  build-native-windows:
+    if: "${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release(windows):') || startsWith(github.event.head_commit.message, 'fix(windows):'))) }}"
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - name: Check out public builder control files
+        uses: actions/checkout@v4
+
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Locate Visual Studio MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Fetch private native Windows source
+        shell: pwsh
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF_INPUT: ${{ inputs.source_ref }}
+          STORE_PACKAGE_NAME: ${{ inputs.store_package_name }}
+          STORE_PUBLISHER: ${{ inputs.store_publisher }}
+          STORE_PUBLISHER_DISPLAY_NAME: ${{ inputs.store_publisher_display_name }}
+          STORE_DISPLAY_NAME: ${{ inputs.store_display_name }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sourceRef = $env:SOURCE_REF_INPUT
+          if ([string]::IsNullOrWhiteSpace($sourceRef)) {
+            $sourceRef = (Get-Content "$env:GITHUB_WORKSPACE/.build-windows-trigger" -Raw).Trim()
+          }
+          if ([string]::IsNullOrWhiteSpace($sourceRef)) { throw "A private source branch/tag is required." }
+          if ([string]::IsNullOrWhiteSpace($env:SOURCE_REPO_TOKEN)) { throw "SOURCE_REPO_TOKEN is missing from the public builder repository secrets." }
+          $sourceDir = Join-Path $env:RUNNER_TEMP "newstally-native-windows-source"
+          if (Test-Path $sourceDir) { Remove-Item -Recurse -Force $sourceDir }
+          New-Item -ItemType Directory -Force -Path $sourceDir | Out-Null
+          git -C $sourceDir init
+          git -C $sourceDir remote add origin "https://github.com/newstally/newstallyv1.git"
+          $auth = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:SOURCE_REPO_TOKEN"))
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" -C $sourceDir fetch --depth 1 origin $sourceRef
+          git -C $sourceDir checkout --detach FETCH_HEAD
+          $solution = Join-Path $sourceDir "native-windows/NewsTally.Windows.sln"
+          $project = Join-Path $sourceDir "native-windows/src/NewsTally.Windows/NewsTally.Windows.csproj"
+          $manifestPath = Join-Path $sourceDir "native-windows/src/NewsTally.Windows/Package.appxmanifest"
+          if (!(Test-Path $solution) -or !(Test-Path $project) -or !(Test-Path $manifestPath)) {
+            throw "Selected source ref does not contain the native WinUI 3 project files."
+          }
+          [xml]$manifest = Get-Content -Path $manifestPath -Raw
+          if (-not [string]::IsNullOrWhiteSpace($env:STORE_PACKAGE_NAME) -and -not [string]::IsNullOrWhiteSpace($env:STORE_PUBLISHER)) {
+            $manifest.Package.Identity.Name = $env:STORE_PACKAGE_NAME.Trim()
+            $manifest.Package.Identity.Publisher = $env:STORE_PUBLISHER.Trim()
+            if (-not [string]::IsNullOrWhiteSpace($env:STORE_PUBLISHER_DISPLAY_NAME)) {
+              $manifest.Package.Properties.PublisherDisplayName = $env:STORE_PUBLISHER_DISPLAY_NAME.Trim()
+            }
+            if (-not [string]::IsNullOrWhiteSpace($env:STORE_DISPLAY_NAME)) {
+              $manifest.Package.Properties.DisplayName = $env:STORE_DISPLAY_NAME.Trim()
+              $manifest.Package.Applications.Application.VisualElements.DisplayName = $env:STORE_DISPLAY_NAME.Trim()
+            }
+            $manifest.Save($manifestPath)
+            Write-Host "Applied Microsoft Store reserved identity: $($manifest.Package.Identity.Name) / $($manifest.Package.Identity.Publisher) / $($manifest.Package.Properties.PublisherDisplayName) / $($manifest.Package.Properties.DisplayName)"
+          }
+          $appVersion = $manifest.Package.Identity.Version
+          $appPackageName = $manifest.Package.Identity.Name
+          if ([string]::IsNullOrWhiteSpace($appVersion)) { throw "Could not read Identity Version from Package.appxmanifest." }
+          $sourceSha = (git -C $sourceDir rev-parse HEAD).Trim()
+          "SOURCE_DIR=$sourceDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE_SHA=$sourceSha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE_REF=$sourceRef" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "APP_VERSION=$appVersion" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "APP_PACKAGE_NAME=$appPackageName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RELEASE_TAG=newstally-windows-v$appVersion" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Fetched private native Windows source $sourceRef ($sourceSha), version $appVersion ($appPackageName)"
+
+      - name: Build x64 and ARM64 MSIX packages and universal bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          dotnet --info
+          $project = Join-Path $env:SOURCE_DIR "native-windows/src/NewsTally.Windows/NewsTally.Windows.csproj"
+          $outRoot = Join-Path $env:RUNNER_TEMP "NewsTally-MSIX"
+          $x64RawDir = Join-Path $env:RUNNER_TEMP "NewsTally-MSIX-raw-x64"
+          $arm64RawDir = Join-Path $env:RUNNER_TEMP "NewsTally-MSIX-raw-arm64"
+          $bundleStage = Join-Path $env:RUNNER_TEMP "NewsTally-MSIX-bundle-stage"
+          foreach ($dir in @($outRoot, $x64RawDir, $arm64RawDir, $bundleStage)) {
+            if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          }
+
+          function Build-ArchMsix {
+            param(
+              [string]$Platform,
+              [string]$RuntimeIdentifier,
+              [string]$RawOutDir,
+              [string]$CanonicalName
+            )
+            Write-Host "=== Building $Platform ($RuntimeIdentifier) MSIX ==="
+            & msbuild $project /restore /m `
+              /p:Configuration=Release `
+              "/p:Platform=$Platform" `
+              "/p:RuntimeIdentifier=$RuntimeIdentifier" `
+              /p:WindowsPackageType=MSIX `
+              /p:WindowsAppSDKSelfContained=true `
+              /p:SelfContained=true `
+              /p:GenerateAppxPackageOnBuild=true `
+              /p:AppxPackageSigningEnabled=false `
+              /p:AppxBundle=Never `
+              "/p:AppxPackageDir=$RawOutDir\" | Out-Host
+            if ($LASTEXITCODE -ne 0) {
+              throw "MSBuild failed for $Platform ($RuntimeIdentifier) with exit code $LASTEXITCODE."
+            }
+            $msixFiles = @(Get-ChildItem -Path $RawOutDir -Recurse -File -Filter "*.msix" |
+              Where-Object { $_.FullName -notmatch '\\Dependencies\\' -and $_.Name -like "NewsTally.Windows*.msix" })
+            if ($msixFiles.Count -eq 0) {
+              $msixFiles = @(Get-ChildItem -Path $RawOutDir -Recurse -File -Filter "*.msix" |
+                Where-Object { $_.FullName -notmatch '\\Dependencies\\' })
+            }
+            if ($msixFiles.Count -eq 0) {
+              throw "No MSIX package found for $Platform under $RawOutDir."
+            }
+            $selected = $msixFiles | Sort-Object Length -Descending | Select-Object -First 1
+            $dest = Join-Path $outRoot $CanonicalName
+            Copy-Item -Path $selected.FullName -Destination $dest -Force
+            Copy-Item -Path $selected.FullName -Destination (Join-Path $bundleStage $CanonicalName) -Force
+            $info = Get-Item $dest
+            Write-Host ("Built " + $CanonicalName + " from " + $selected.Name + " (" + $info.Length + " bytes)")
+          }
+
+          Build-ArchMsix -Platform "x64" -RuntimeIdentifier "win-x64" -RawOutDir $x64RawDir -CanonicalName "NewsTally-Windows-x64.msix"
+          Build-ArchMsix -Platform "ARM64" -RuntimeIdentifier "win-arm64" -RawOutDir $arm64RawDir -CanonicalName "NewsTally-Windows-arm64.msix"
+          $x64Path = Join-Path $outRoot "NewsTally-Windows-x64.msix"
+          $arm64Path = Join-Path $outRoot "NewsTally-Windows-arm64.msix"
+
+          # Create universal .msixbundle from the two architecture packages using MakeAppx.exe
+          $bundlePath = Join-Path $outRoot "NewsTally-Windows.msixbundle"
+          $makeAppx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter "MakeAppx.exe" -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\MakeAppx\.exe$' } |
+            Sort-Object {
+              $verText = ($_.Directory.Parent.Name) -replace '[^0-9.]', ''
+              try { [version]$verText } catch { [version]"0.0.0.0" }
+            } -Descending |
+            Select-Object -First 1
+          if ($null -eq $makeAppx) {
+            throw "MakeAppx.exe was not found in Windows SDK bin directory."
+          }
+          Write-Host "Using MakeAppx: $($makeAppx.FullName)"
+          & $makeAppx.FullName bundle /d $bundleStage /p $bundlePath /o /bv $env:APP_VERSION
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path $bundlePath)) {
+            throw "MakeAppx bundle creation failed with exit code $LASTEXITCODE."
+          }
+          Write-Host ("Built NewsTally-Windows.msixbundle (" + (Get-Item $bundlePath).Length + " bytes)")
+
+          # Compute checksums and build metadata JSON
+          function Get-PkgMeta([string]$FilePath, [string]$KeyName) {
+            $item = Get-Item $FilePath
+            $hash = (Get-FileHash -Path $FilePath -Algorithm SHA256).Hash.ToLowerInvariant()
+            return [ordered]@{
+              fileName = $item.Name
+              fileSizeBytes = [int64]$item.Length
+              sha256 = $hash
+              downloadUrl = "https://github.com/newstally/newstally-android-builder/releases/download/$($env:RELEASE_TAG)/$($item.Name)"
+              siteDownloadUrl = "/downloads/$($item.Name)"
+            }
+          }
+
+          $metadata = [ordered]@{
+            appName = "NewsTally"
+            packageName = $env:APP_PACKAGE_NAME
+            framework = "WinUI 3 / Windows App SDK 2.7.2 (.NET 10)"
+            version = $env:APP_VERSION
+            minWindows = "Windows 10 2004 (Build 19041) / Windows 11"
+            builtAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+            sourceRef = $env:SOURCE_REF
+            sourceCommit = $env:SOURCE_SHA
+            releaseTag = $env:RELEASE_TAG
+            signingStatus = "unsigned-preview"
+            storeCertified = $false
+            distribution = "preview-direct-download-native"
+            packages = [ordered]@{
+              x64 = Get-PkgMeta -FilePath $x64Path -KeyName "x64"
+              arm64 = Get-PkgMeta -FilePath $arm64Path -KeyName "arm64"
+              bundle = Get-PkgMeta -FilePath $bundlePath -KeyName "bundle"
+            }
+          }
+
+          $metaJsonPath = Join-Path $outRoot "latest.json"
+          $metadata | ConvertTo-Json -Depth 6 | Set-Content -Path $metaJsonPath -Encoding utf8
+          Write-Host "Generated Windows release metadata:"
+          Get-Content -Path $metaJsonPath
+
+          @(
+            "Product=NewsTally",
+            "Framework=WinUI 3 / Windows App SDK 2.7.2 (.NET 10)",
+            "Version=$env:APP_VERSION",
+            "SourceRef=$env:SOURCE_REF",
+            "SourceCommit=$env:SOURCE_SHA",
+            "BuildConfiguration=Release",
+            "PackageSigning=UnsignedPreview",
+            "StoreCertification=Not performed"
+          ) | Set-Content -Path (Join-Path $outRoot "build-metadata.txt") -Encoding utf8
+
+          "OUT_ROOT=$outRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "META_JSON=$metaJsonPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload MSIX artifact for build inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: newstally-native-windows-msix
+          path: ${{ runner.temp }}/NewsTally-MSIX/**
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish Windows preview release to GitHub Releases
+        if: "${{ github.event_name != 'workflow_dispatch' || inputs.publish_release != false }}"
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = $env:RELEASE_TAG
+          $title = "NewsTally Windows $($env:APP_VERSION) (Preview)"
+          $meta = Get-Content -Path $env:META_JSON -Raw | ConvertFrom-Json
+          $notesFile = Join-Path $env:RUNNER_TEMP "windows-release-notes.md"
+          @(
+            "Official native WinUI 3 preview build of NewsTally for Windows 10 & 11.",
+            "",
+            "- **Version:** $($env:APP_VERSION)",
+            "- **Framework:** WinUI 3 / Windows App SDK 2.7.2 (.NET 10)",
+            "- **Architectures:** x64, ARM64, universal MSIX bundle",
+            "- **Signing:** Unsigned preview (Microsoft Store Partner Center identity/signing pending)",
+            "- **Source commit:** $($env:SOURCE_SHA)",
+            "- **x64 SHA-256:** ``$($meta.packages.x64.sha256)``",
+            "- **ARM64 SHA-256:** ``$($meta.packages.arm64.sha256)``",
+            "- **Bundle SHA-256:** ``$($meta.packages.bundle.sha256)``",
+            "",
+            "Download page: https://newstally.in/app",
+            "",
+            "Note: This release uses ``--prerelease --latest=false`` so Android's ``/releases/latest`` redirect remains untouched."
+          ) | Set-Content -Path $notesFile -Encoding utf8
+
+          $assets = @(
+            (Join-Path $env:OUT_ROOT "NewsTally-Windows-x64.msix"),
+            (Join-Path $env:OUT_ROOT "NewsTally-Windows-arm64.msix"),
+            (Join-Path $env:OUT_ROOT "NewsTally-Windows.msixbundle")
+          )
+
+          $exists = $false
+          & gh release view $tag --repo newstally/newstally-android-builder *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+
+          if ($exists) {
+            & gh release upload $tag @assets --repo newstally/newstally-android-builder --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE." }
+            & gh release edit $tag --repo newstally/newstally-android-builder --title $title --notes-file $notesFile --prerelease --latest=false
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed with exit code $LASTEXITCODE." }
+          } else {
+            & gh release create $tag @assets --repo newstally/newstally-android-builder --title $title --notes-file $notesFile --prerelease --latest=false
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE." }
+          }
+
+          # Verify uploaded assets respond with HTTP 200 (follow redirect)
+          foreach ($url in @($meta.packages.x64.downloadUrl, $meta.packages.arm64.downloadUrl, $meta.packages.bundle.downloadUrl)) {
+            $resp = Invoke-WebRequest -Uri $url -Method Head -MaximumRedirection 5 -UseBasicParsing
+            if ($resp.StatusCode -ne 200) {
+              throw "Release asset check failed for $url (HTTP $($resp.StatusCode))"
+            }
+            Write-Host "Verified release asset HTTP 200: $url"
+          }
+
+      - name: Publish Windows release metadata to private NewsTally main
+        if: "${{ github.event_name != 'workflow_dispatch' || inputs.publish_release != false }}"
+        shell: pwsh
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $publishDir = Join-Path $env:RUNNER_TEMP "newstally-windows-metadata-publish"
+          if (Test-Path $publishDir) { Remove-Item -Recurse -Force $publishDir }
+          New-Item -ItemType Directory -Force -Path $publishDir | Out-Null
+          git -C $publishDir init
+          git -C $publishDir remote add origin "https://github.com/newstally/newstallyv1.git"
+          $auth = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$env:SOURCE_REPO_TOKEN"))
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" -C $publishDir fetch --depth 1 origin refs/heads/main
+          git -C $publishDir checkout -B publish-main FETCH_HEAD
+          $destDir = Join-Path $publishDir "public/windows"
+          New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+          Copy-Item -Path $env:META_JSON -Destination (Join-Path $destDir "latest.json") -Force
+          git -C $publishDir config user.name "github-actions[bot]"
+          git -C $publishDir config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C $publishDir add public/windows/latest.json
+          git -C $publishDir diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Windows metadata unchanged on private main."
+          } else {
+            git -C $publishDir commit -m "chore(windows): publish native NewsTally $($env:APP_VERSION) preview metadata"
+            git -c "http.extraheader=AUTHORIZATION: basic $auth" -C $publishDir push origin HEAD:refs/heads/main
+            Write-Host "Updated private main public/windows/latest.json."
+          }
+
+      - name: Delete transient Actions artifact after successful release
+        if: "${{ success() && (github.event_name != 'workflow_dispatch' || inputs.publish_release != false) }}"
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ids = & gh api "repos/$($env:GITHUB_REPOSITORY)/actions/runs/$($env:GITHUB_RUN_ID)/artifacts" --jq ".artifacts[].id"
+          if ($ids) {
+            foreach ($id in $ids) {
+              if (![string]::IsNullOrWhiteSpace($id)) {
+                & gh api --method DELETE "repos/$($env:GITHUB_REPOSITORY)/actions/artifacts/$id"
+                Write-Host "Deleted transient artifact $id"
+              }
+            }
+          }
+
+      - name: Remove temporary runner workspaces
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($p in @(
+            "newstally-native-windows-source",
+            "NewsTally-MSIX",
+            "NewsTally-MSIX-raw-x64",
+            "NewsTally-MSIX-raw-arm64",
+            "NewsTally-MSIX-bundle-stage",
+            "newstally-windows-metadata-publish",
+            "windows-release-notes.md"
+          )) {
+            $full = Join-Path $env:RUNNER_TEMP $p
+            if (Test-Path $full) { Remove-Item -Recurse -Force $full }
+          }
+          Write-Host "Cleaned temporary Windows build workspaces."
