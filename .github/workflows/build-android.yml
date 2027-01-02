@@ -1069,7 +1069,7 @@ jobs:
           grep -Fq 'handleDiscoveryFeed' "$SOURCE_DIR/workers/newstally-api/worker.js"
           grep -Fq 'repository.trending("24h")' "$APP_UI"
           grep -Fq 'onOpenCollection("headlines")' "$APP_UI"
-          grep -Fq 'TOP STORY' "$APP_UI"
+          grep -Fq 'EditorialHeroCard(' "$APP_UI"
           grep -Fq 'NativeWeatherScreen(activity.applicationContext)' "$APP_UI"
           grep -Fq 'LocationManager.NETWORK_PROVIDER' "$FEATURES"
           grep -Fq 'repository.forecast(place)' "$FEATURES"
