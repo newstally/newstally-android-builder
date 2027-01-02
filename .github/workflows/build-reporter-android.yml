@@ -127,10 +127,11 @@ jobs:
         run: |
           set -euo pipefail
           TAG="newstally-reporter-v${VERSION_NAME}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RUNNER_TEMP/NewsTally-Reporter.apk" --clobber
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$RUNNER_TEMP/NewsTally-Reporter.apk" --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$TAG" "$RUNNER_TEMP/NewsTally-Reporter.apk" \
+              --repo "$GITHUB_REPOSITORY" \
               --title "NewsTally Reporter ${VERSION_NAME}" \
               --notes "Pure Kotlin + Jetpack Compose Android app (in.newstally.reporter) for NewsTally newsroom staff (Reporter, Editor, Legal & Admin)." \
               --latest=false
