@@ -1428,7 +1428,7 @@ internal fun TrendingSignalCard(
                     latestTimestamp = System.currentTimeMillis(),
                     summary = g.summary,
                     whyItMatters = g.whyItMatters,
-                    imageUrl = g.image,
+                    imageUrl = g.image.orEmpty(),
                 )''',
         "Pass AI summary, whyItMatters, image into Topic Highlights panel",
     )
@@ -1597,7 +1597,7 @@ internal fun TrendingSignalCard(
                     "v3.00.53 — Home Above-the-Fold & Updates Polish",''',
         '''                StaticSection(
                     "v3.00.54 — Netflix Trending 10, Topic Highlights & NTquick Pro",
-                    "Removed duplicate TRENDING heading, redesigned Trending 10 with oversized Netflix-style rankings (no AI Velocity labels), upgraded Developing Stories into Topic Highlights with AI-curated headlines and visuals, overhauled 2026 Year-End Edition graphics with category filters, fixed NTquick fast loading & full-screen single-page layout with edge-to-edge wide images, and moved Email & Sign Out into Settings.",
+                    "Removed duplicate TRENDING heading, redesigned Trending 10 with oversized Netflix-style rankings, upgraded Developing Stories into Topic Highlights with AI-curated headlines and visuals, overhauled 2026 Year-End Edition graphics with category filters, fixed NTquick fast loading & full-screen single-page layout with edge-to-edge wide images, and moved Email & Sign Out into Settings.",
                 ),
                 StaticSection(
                     "v3.00.53 — Home Above-the-Fold & Updates Polish",''',
