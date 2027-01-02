@@ -1,0 +1,141 @@
+name: Build NewsTally Reporter APK (free public runner)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private Reporter Android branch in newstallyv1
+        required: true
+        default: feature/native-reporter-android-20270102
+        type: string
+      version_name:
+        description: Reporter app version name
+        required: true
+        default: 1.0.0
+        type: string
+      version_code:
+        description: Reporter app version code
+        required: true
+        default: "1"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: newstally-reporter-apk-release
+  cancel-in-progress: false
+
+jobs:
+  build-reporter-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Prepare Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle 9.6
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6"
+
+      - name: Configure Android SDK 37.2
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          test -n "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" "platform-tools" "platforms;android-37.2" "build-tools;36.0.0"
+
+      - name: Fetch private Kotlin-native Reporter Android source
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          set -euo pipefail
+          test -n "${SOURCE_REPO_TOKEN:-}"
+          [[ "$SOURCE_REF" =~ ^feature/[A-Za-z0-9._/-]+$ ]]
+          SOURCE_DIR="$RUNNER_TEMP/newstally-reporter-source"
+          mkdir -p "$SOURCE_DIR"
+          git -C "$SOURCE_DIR" init
+          git -C "$SOURCE_DIR" remote add origin "https://github.com/newstally/newstallyv1.git"
+          AUTH="$(printf 'x-access-token:%s' "$SOURCE_REPO_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" -C "$SOURCE_DIR" fetch --depth 1 origin "$SOURCE_REF"
+          git -C "$SOURCE_DIR" checkout --detach FETCH_HEAD
+          test -f "$SOURCE_DIR/native-reporter-android/app/build.gradle.kts"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
+
+      - name: Configure signing and version
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="$RUNNER_TEMP/reporter-release.p12"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+          python3 - "$SOURCE_DIR/native-reporter-android/app/build.gradle.kts" "$KEYSTORE_PATH" <<'PY'
+          import os, re, sys
+          path, ks = sys.argv[1], sys.argv[2]
+          src = open(path, encoding="utf-8").read()
+          src = re.sub(r'versionCode\s*=\s*\d+', f'versionCode = {os.environ["VERSION_CODE"]}', src, count=1)
+          src = re.sub(r'versionName\s*=\s*"[^"]+"', f'versionName = "{os.environ["VERSION_NAME"]}"', src, count=1)
+          signing = f'''    signingConfigs {{
+                  create("release") {{
+                      storeFile = file("{ks}")
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                  }}
+              }}
+              buildTypes {{'''
+          src = src.replace("    buildTypes {", signing, 1)
+          src = re.sub(r'(release\s*\{\s*)', r'\1signingConfig = signingConfigs.getByName("release")\n            ', src, count=1)
+          open(path, "w", encoding="utf-8").write(src)
+          PY
+
+      - name: Build signed NewsTally Reporter release APK
+        working-directory: ${{ env.SOURCE_DIR }}/native-reporter-android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          FIREBASE_ANDROID_APP_ID: ${{ secrets.FIREBASE_ANDROID_APP_ID }}
+        run: |
+          set -euo pipefail
+          gradle :app:assembleRelease --no-daemon --stacktrace
+          APK_PATH="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          test -s "$APK_PATH"
+          cp "$APK_PATH" "$RUNNER_TEMP/NewsTally-Reporter.apk"
+          ls -lh "$RUNNER_TEMP/NewsTally-Reporter.apk"
+          sha256sum "$RUNNER_TEMP/NewsTally-Reporter.apk"
+
+      - name: Publish separate GitHub Release (keep reader latest untouched)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          TAG="newstally-reporter-v${VERSION_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$RUNNER_TEMP/NewsTally-Reporter.apk" --clobber
+          else
+            gh release create "$TAG" "$RUNNER_TEMP/NewsTally-Reporter.apk" \
+              --title "NewsTally Reporter ${VERSION_NAME}" \
+              --notes "Pure Kotlin + Jetpack Compose Android app (in.newstally.reporter) for NewsTally newsroom staff (Reporter, Editor, Legal & Admin)." \
+              --latest=false
+          fi
+
+      - name: Clean temporary checkout and keystore
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/newstally-reporter-source" "$RUNNER_TEMP/reporter-release.p12"
